@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isCompletedFinalInterviewRow, latestFinalInterviewEvaluations, sortEvaluationsByLearner } from './interviewReview.js';
+
+function finalRow(overrides = {}) {
+  return {
+    userId: 'u1',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    details: { mode: 'final', interviewState: 'completed', evaluation: { competency: {} }, difficulty: 4, masteryScore: 82 },
+    ...overrides,
+  };
+}
+
+test('isCompletedFinalInterviewRow accepts a completed final with an evaluation', () => {
+  assert.equal(isCompletedFinalInterviewRow(finalRow()), true);
+  // accepts the legacy `state` key as well as `interviewState`
+  assert.equal(isCompletedFinalInterviewRow(finalRow({ details: { mode: 'final', state: 'completed', evaluation: {} } })), true);
+});
+
+test('isCompletedFinalInterviewRow rejects practice, in-progress, no-evaluation, and roster-less rows', () => {
+  assert.equal(isCompletedFinalInterviewRow(finalRow({ details: { mode: 'practice', interviewState: 'completed', evaluation: {} } })), false);
+  assert.equal(isCompletedFinalInterviewRow(finalRow({ details: { mode: 'final', interviewState: 'inProgress', evaluation: {} } })), false);
+  assert.equal(isCompletedFinalInterviewRow(finalRow({ details: { mode: 'final', interviewState: 'completed' } })), false);
+  assert.equal(isCompletedFinalInterviewRow(finalRow({ userId: null })), false);
+  assert.equal(isCompletedFinalInterviewRow(null), false);
+  assert.equal(isCompletedFinalInterviewRow({}), false);
+});
+
+test('latestFinalInterviewEvaluations keeps one newest final per learner and maps fields', () => {
+  const rows = [
+    finalRow({ userId: 'u1', createdAt: '2026-01-01T00:00:00.000Z', details: { mode: 'final', interviewState: 'completed', evaluation: { tag: 'old' }, difficulty: 3, masteryScore: 50 } }),
+    finalRow({ userId: 'u1', createdAt: '2026-02-01T00:00:00.000Z', details: { mode: 'final', interviewState: 'completed', evaluation: { tag: 'new' }, difficulty: 3, masteryScore: 70 } }),
+    finalRow({ userId: 'u2', createdAt: '2026-01-15T00:00:00.000Z', details: { mode: 'final', interviewState: 'completed', evaluation: { tag: 'u2' }, difficulty: 5, masteryScore: 90 } }),
+    // practice + in-progress rows must be ignored
+    finalRow({ userId: 'u3', details: { mode: 'practice', interviewState: 'completed', evaluation: {} } }),
+    finalRow({ userId: 'u4', details: { mode: 'final', interviewState: 'inProgress', evaluation: {} } }),
+  ];
+
+  const result = latestFinalInterviewEvaluations(rows);
+  assert.equal(result.length, 2);
+  const u1 = result.find((r) => r.userId === 'u1');
+  assert.equal(u1.evaluation.tag, 'new');
+  assert.equal(u1.masteryScore, 70);
+  const u2 = result.find((r) => r.userId === 'u2');
+  assert.equal(u2.difficulty, 5);
+});
+
+test('latestFinalInterviewEvaluations yields null difficulty/masteryScore for legacy rows', () => {
+  const [entry] = latestFinalInterviewEvaluations([finalRow({ details: { mode: 'final', interviewState: 'completed', evaluation: {} } })]);
+  assert.equal(entry.difficulty, null);
+  assert.equal(entry.masteryScore, null);
+});
+
+test('latestFinalInterviewEvaluations tolerates empty/undefined input', () => {
+  assert.deepEqual(latestFinalInterviewEvaluations([]), []);
+  assert.deepEqual(latestFinalInterviewEvaluations(undefined), []);
+});
+
+test('sortEvaluationsByLearner orders by name, falling back to email then id', () => {
+  const learners = new Map([
+    ['u1', { name: 'Zoe' }],
+    ['u2', { name: 'Alice' }],
+    ['u3', { email: 'mike@example.com' }],
+  ]);
+  const sorted = sortEvaluationsByLearner([{ userId: 'u1' }, { userId: 'u2' }, { userId: 'u3' }, { userId: 'u4' }], learners);
+  assert.deepEqual(sorted.map((e) => e.userId), ['u2', 'u3', 'u4', 'u1']);
+});

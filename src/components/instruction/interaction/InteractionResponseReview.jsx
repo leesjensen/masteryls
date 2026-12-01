@@ -5,6 +5,8 @@ import remarkEmoji from 'remark-emoji';
 import remarkGithubBlockquoteAlert from 'remark-github-blockquote-alert';
 import { RefreshCw } from 'lucide-react';
 import { formatFileSize } from '../../../utils/utils';
+import TermFilterSelect from '../../TermFilterSelect';
+import useTermFilter from '../../../hooks/useTermFilter';
 
 function parseChoiceLabels(body = '') {
   return body
@@ -100,7 +102,7 @@ function StatTile({ label, value, hint }) {
   );
 }
 
-function ChoiceResponseSummary({ attempts, interactionType, body, onRefresh, loading }) {
+function ChoiceResponseSummary({ attempts, interactionType, body, onRefresh, loading, termControl = null }) {
   const summary = buildChoiceSummary({ attempts, interactionType, body });
   const denominator = Math.max(1, summary.totalLearners);
   const pct = (value) => Math.round((value / denominator) * 100);
@@ -115,9 +117,12 @@ function ChoiceResponseSummary({ attempts, interactionType, body, onRefresh, loa
             {summary.totalLearners} learner{summary.totalLearners === 1 ? '' : 's'} · first attempt
           </div>
         </div>
-        <button type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh responses" title="Refresh responses" className="inline-flex items-center justify-center rounded border border-gray-300 bg-white p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50">
-          <RefreshCw size={14} aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-2">
+          {termControl}
+          <button type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh responses" title="Refresh responses" className="inline-flex items-center justify-center rounded border border-gray-300 bg-white p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50">
+            <RefreshCw size={14} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div className="mb-3 grid grid-cols-3 gap-2">
@@ -300,6 +305,13 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
   const [selectedIndex, setSelectedIndex] = React.useState(0);
   const [hasLoaded, setHasLoaded] = React.useState(false);
 
+  // Term filter (default: current term). Loaded only for overseers; applied client-side over the
+  // already-loaded responses/attempts, so switching terms never refetches.
+  const termFilter = useTermFilter({ courseOps, courseId, enabled: canReview });
+  const visibleResponses = React.useMemo(() => responses.filter((r) => termFilter.inTerm(r.userId)), [responses, termFilter.inTerm]);
+  const visibleAttempts = React.useMemo(() => allAttempts.filter((a) => termFilter.inTerm(a.userId)), [allAttempts, termFilter.inTerm]);
+  React.useEffect(() => { setSelectedIndex(0); }, [termFilter.termId, responses]);
+
   if (!canReview) return null;
 
   // Page through every attempt so the first-attempt summary isn't truncated for a busy interaction.
@@ -354,25 +366,36 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
     if (!hasLoaded) await loadResponses();
   }
 
-  const currentResponse = responses[selectedIndex];
+  const safeIndex = Math.min(selectedIndex, Math.max(0, visibleResponses.length - 1));
+  const currentResponse = visibleResponses[safeIndex];
   const currentLearner = currentResponse ? learnersById.get(currentResponse.userId) : null;
   const learnerLabel = currentLearner?.name || currentLearner?.email || currentResponse?.userId || 'Unknown learner';
   const details = currentResponse?.details || {};
   const score = Number(details.percentCorrect);
-  const showChoiceSummary = allAttempts.length > 0 && isChoiceSummaryType(interactionType || allAttempts[0]?.details?.type);
+  const isChoice = isChoiceSummaryType(interactionType || allAttempts[0]?.details?.type);
+  const showChoiceSummary = isChoice && visibleAttempts.length > 0;
+  const nothingVisible = isChoice ? visibleAttempts.length === 0 : visibleResponses.length === 0;
+  // Distinguish "nothing at all" from "nothing in this term" so the empty message is honest.
+  const scopedOut = nothingVisible && responses.length > 0 && Boolean(termFilter.termId);
+  const termControl = <TermFilterSelect terms={termFilter.terms} termId={termFilter.termId} onChange={termFilter.setTermId} />;
 
   return (
     <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/50">
       <button type="button" aria-expanded={isOpen} onClick={(event) => { event.stopPropagation(); toggleResponses(); }} className="w-full px-3 py-2 text-left text-sm font-semibold text-indigo-900 hover:bg-indigo-100">
-        {isOpen ? 'Hide learner responses' : hasLoaded ? `Show learner responses (${responses.length})` : 'Show learner responses'}
+        {isOpen ? 'Hide learner responses' : hasLoaded ? `Show learner responses (${visibleResponses.length})` : 'Show learner responses'}
       </button>
 
       {isOpen && (
         <div className="border-t border-indigo-200 px-3 pb-3 pt-2" onClick={(event) => event.stopPropagation()}>
           {loading && <div className="py-3 text-sm text-gray-600">Loading learner responses…</div>}
           {!loading && error && <div className="py-3 text-sm text-red-700">{error}</div>}
-          {!loading && !error && responses.length === 0 && <div className="py-3 text-sm text-gray-600">No learner responses yet.</div>}
-          {!loading && !error && showChoiceSummary && <ChoiceResponseSummary attempts={allAttempts} interactionType={interactionType} body={body} onRefresh={loadResponses} loading={loading} />}
+          {!loading && !error && nothingVisible && (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm text-gray-600">
+              <span>{scopedOut ? 'No learner responses in this term yet.' : 'No learner responses yet.'}</span>
+              {termFilter.hasTerms && termControl}
+            </div>
+          )}
+          {!loading && !error && showChoiceSummary && <ChoiceResponseSummary attempts={visibleAttempts} interactionType={interactionType} body={body} onRefresh={loadResponses} loading={loading} termControl={termControl} />}
           {!loading && !error && !showChoiceSummary && currentResponse && (
             <div>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -383,13 +406,14 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
                   {currentLearner?.email && currentLearner.email !== learnerLabel && <div className="text-xs text-gray-500">{currentLearner.email}</div>}
                   <div className="text-xs text-gray-500">Submitted {new Date(currentResponse.createdAt).toLocaleString()}</div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {termControl}
                   <button type="button" onClick={loadResponses} disabled={loading} aria-label="Refresh responses" title="Refresh responses" className="inline-flex items-center justify-center rounded border border-gray-300 bg-white p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50">
                     <RefreshCw size={14} aria-hidden="true" />
                   </button>
-                  <button type="button" onClick={() => setSelectedIndex((index) => Math.max(0, index - 1))} disabled={selectedIndex === 0} className="rounded border border-gray-300 bg-white px-2 py-1 text-xs hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50">Previous</button>
-                  <span className="text-xs tabular-nums text-gray-600">{selectedIndex + 1} of {responses.length}</span>
-                  <button type="button" onClick={() => setSelectedIndex((index) => Math.min(responses.length - 1, index + 1))} disabled={selectedIndex === responses.length - 1} className="rounded border border-gray-300 bg-white px-2 py-1 text-xs hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50">Next</button>
+                  <button type="button" onClick={() => setSelectedIndex(() => Math.max(0, safeIndex - 1))} disabled={safeIndex === 0} className="rounded border border-gray-300 bg-white px-2 py-1 text-xs hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50">Previous</button>
+                  <span className="text-xs tabular-nums text-gray-600">{safeIndex + 1} of {visibleResponses.length}</span>
+                  <button type="button" onClick={() => setSelectedIndex(() => Math.min(visibleResponses.length - 1, safeIndex + 1))} disabled={safeIndex === visibleResponses.length - 1} className="rounded border border-gray-300 bg-white px-2 py-1 text-xs hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50">Next</button>
                 </div>
               </div>
 

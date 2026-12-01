@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import { BadgeCheck, CircleDashed } from 'lucide-react';
 import { parseInterviewMarkdown } from '../../../utils/interviewMarkdown';
 import Markdown from '../../Markdown';
@@ -6,6 +7,7 @@ import Tabs from '../../Tabs';
 import CoachPanel from '../../shared/CoachPanel';
 import InterviewWorkspace from './interviewWorkspace';
 import InterviewEvaluation from './interviewEvaluation';
+import InterviewEvaluationReview from './interviewEvaluationReview';
 import Spinner from '../../Spinner';
 import ConfirmDialog from '../../../hooks/confirmDialog.jsx';
 import { generateId } from '../../../utils/utils';
@@ -28,11 +30,28 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   const courseId = learningSession?.course?.id;
   const topicId = learningSession?.topic?.id;
 
+  // Observe wiring: the "All evaluations" tab lets an overseer jump into observing an
+  // interesting learner, landing back on this same interview topic as that learner so they
+  // can read the full run (Scenario/Interview transcript/Evaluation). `startObserveSession`
+  // comes from the classroom outlet context (null in preview or outside the classroom).
+  const navigate = useNavigate();
+  const outletContext = useOutletContext();
+  const startObserveSession = outletContext?.startObserveSession;
+
   function selectTab(tab) {
     setActiveTab(tab);
     if (courseId && topicId) {
       courseOps.saveEnrollmentUiSettings(courseId, { [`interviewActiveTab_${topicId}`]: tab });
     }
+  }
+
+  // Start observing the reviewed learner and reload this same interview topic as them, so the
+  // overseer drops straight into that learner's run (Scenario / Interview transcript /
+  // Evaluation). Mirrors MasteryView's observe handoff; the classroom shows the exit-observe bar.
+  function observeLearnerFromReview({ learnerId, learnerName, learnerEmail }) {
+    if (!courseId || !topicId || !learnerId || typeof startObserveSession !== 'function') return;
+    startObserveSession({ courseId, learnerId, learnerName, learnerEmail });
+    navigate(`/course/${courseId}/topic/${topicId}`);
   }
 
   React.useEffect(() => {
@@ -44,6 +63,14 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   const params = React.useMemo(() => parseInterviewMarkdown(markdown), [markdown]);
 
   const isPreview = instructionState === 'preview';
+  const isObserving = Boolean(learningSession?.observeMode);
+  // Root/editor/mentor only: a tab for paging through every learner's completed final
+  // interview evaluation. Independent of whether the overseer has a run of their own, but
+  // hidden while observing (the overseer is already scoped to one learner then).
+  const canReview = !isPreview && !isObserving && Boolean(user && courseId && user.canOverseeCourse?.(courseId));
+  // Whether the review tab can hand off into observing a learner (needs the outlet-provided
+  // starter; absent in preview / outside the classroom).
+  const canObserveFromReview = canReview && typeof startObserveSession === 'function';
   const canPractice = params.practiceMode;
   const canFinal = params.finalMode;
   const busy = Boolean(busyAction);
@@ -100,6 +127,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
     ...(run ? [{ id: 'interview', label: 'Interview' }] : []),
     ...(showCoaching ? [{ id: 'coaching', label: 'Coaching' }] : []),
     ...(run ? [{ id: 'evaluation', label: 'Evaluation' }] : []),
+    ...(canReview ? [{ id: 'review', label: 'All evaluations' }] : []),
   ];
   const safeActiveTab = tabs.some((t) => t.id === activeTab) ? activeTab : 'overview';
 
@@ -209,7 +237,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       setRun(completedRun);
       const summary = summarizeInterviewRun(completedRun, completedRun.difficulty);
       await courseOps.updateInterviewProgress(
-        { state: 'completed', mode: completedRun.mode, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, evaluation: completedRun.evaluation },
+        { state: 'completed', mode: completedRun.mode, difficulty: completedRun.difficulty, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, evaluation: completedRun.evaluation },
         { force: true },
       );
       selectTab('evaluation');
@@ -573,6 +601,20 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
         return (
           <div className="mt-4">
             <InterviewEvaluation evaluation={run.evaluation} difficulty={run.difficulty || params.difficulty} />
+          </div>
+        );
+
+      case 'review':
+        if (!canReview) return null;
+        return (
+          <div className="mt-4">
+            <InterviewEvaluationReview
+              courseOps={courseOps}
+              courseId={courseId}
+              topicId={topicId}
+              difficulty={params.difficulty}
+              onObserve={canObserveFromReview ? observeLearnerFromReview : null}
+            />
           </div>
         );
 

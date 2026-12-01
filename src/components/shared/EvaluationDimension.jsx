@@ -54,25 +54,22 @@ export function AttributeRow({ attr }) {
                 <div className="text-sm font-semibold text-gray-800">{attr.name}</div>
                 {attr.summary && <div className="text-xs text-gray-500">{attr.summary}</div>}
               </div>
-              <div className="flex items-center gap-2">
-                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${tone.chip}`}>{calculation.displayedLevel}</span>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${tone.chip}`}>{calculation.displayedLevel}</span>
+                {hasEvidence && (
+                  <span className="whitespace-nowrap text-[11px] text-gray-500">
+                    Support +{evidenceStats.positiveSupport}
+                    {evidenceStats.negativeSupport > 0 ? ` / Counter -${evidenceStats.negativeSupport}` : ''}
+                  </span>
+                )}
               </div>
-            </div>
-            <div className="mt-1 text-[11px] text-gray-500">
-              Supported score {formatWholeNumber(calculation.supportedScore)} / 100 with {formatWholeNumber(evidenceStats.netSupport)}% support
             </div>
           </div>
         </div>
       </button>
       {open && hasEvidence && (
         <div className="border-t border-gray-100 px-6 py-2">
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Evidence</div>
-            <div className="text-[11px] text-gray-500">
-              Support +{evidenceStats.positiveSupport}
-              {evidenceStats.negativeSupport > 0 ? ` / Counter -${evidenceStats.negativeSupport}` : ''}
-            </div>
-          </div>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Evidence</div>
           <ul className="list-disc space-y-1 pl-4 text-xs text-gray-600">
             {evidenceStats.items.map((item, index) => (
               <li key={index}>{item.detail}{' '}<EvidenceBadge item={item} /></li>
@@ -99,8 +96,9 @@ export function DimensionCard({ label, dimension, defaultOpen = false }) {
                 <div className="text-sm font-bold text-gray-900">{label}</div>
                 {dimension?.summary && <div className="mt-0.5 text-xs text-gray-600">{dimension.summary}</div>}
               </div>
-              <div className="flex shrink-0 items-start gap-2 pt-0.5">
+              <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
                 <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${tone.chip}`}>{dimension.displayedLevel}</span>
+                <span className="whitespace-nowrap text-[11px] font-medium text-gray-500">{formatWholeNumber(dimension.score)}/100</span>
               </div>
             </div>
             <div className="mt-2 text-[11px] font-medium text-gray-500">
@@ -113,9 +111,6 @@ export function DimensionCard({ label, dimension, defaultOpen = false }) {
       </button>
       {open && (
         <div className="border-t border-gray-100 px-4 py-3">
-          <div className="mb-3 text-xs text-gray-500">
-            Score {formatWholeNumber(dimension.score)} / 100 from the supported attribute scores in this dimension.
-          </div>
           <div className="space-y-2">
             {dimension.attributes.map((attr) => <AttributeRow key={attr.name} attr={attr} />)}
           </div>

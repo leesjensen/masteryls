@@ -41,7 +41,7 @@ Course authors can use these topic types:
 - **Project:** a deliverable or submission topic that may be reviewed by an instructor.
 - **Video** and **Embedded:** media or external content topics.
 - **Disciplinary Reasoning Assessment (DRA):** a scenario-based assessment with practice and/or final modes.
-- **Interview:** an AI-simulated interview assessment with practice and/or final modes.
+- **Interview:** an AI-simulated interview assessment with practice and/or final modes. On an interview topic, instructors (root, editors, and mentors) see an **All evaluations** tab that pages through every learner's completed final interview evaluation, with an **Observe** button to drop into an interesting learner and review their full interview run. Both this interview review and the per-interaction **learner responses** review can be filtered by **term** (defaulting to the current term) to focus on the learners enrolled in a given term.
 - **Schedule:** a course calendar rendered from schedule Markdown.
 
 Embedded interactions include multiple choice, multiple select, essay, survey, Likert, file submission, URL submission, GitHub submission, teaching, prompt, web page, and AI web page. Their scoring and feedback depend on their type and authoring settings; not every interaction is AI-graded. See the [Editor Tutorial](../editorTutorial/editorTutorial.md) and [interaction examples](../example-topic/example-topic.md) for details.

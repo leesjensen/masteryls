@@ -9,6 +9,7 @@ import useSplitPaneState from '../../hooks/useSplitPaneState.jsx';
 import Button from '../../components/ui/Button.jsx';
 import { normalizePulseMarkdown } from '../../utils/pulseMarkdown.js';
 import { resolveLearnerPulseTermId } from '../../utils/pulseTerm.js';
+import { resolveCurrentTermId } from '../../utils/termFilter.js';
 import { buildPulseRosterEvidence, excludePulseStaffRows } from '../../utils/pulseEvidence.js';
 import { buildPulseMetricsMarker, buildPulseTrendHistory, COURSE_LEARNER_COHORT_MARKER } from '../../utils/pulseTrend.js';
 import { buildMasteryTrendChart, insertMasteryTrendChart } from '../../utils/pulseMasteryChart.js';
@@ -89,8 +90,7 @@ export default function PulseArchive({ courseOps, course, targetType, targetId, 
       return;
     }
     if (!terms.length) return;
-    const current = terms.find((term) => term.startDate && term.endDate && new Date(term.startDate) <= new Date() && new Date(term.endDate) >= new Date());
-    setTermId((prev) => prev || current?.id || terms.at(-1)?.id || '');
+    setTermId((prev) => prev || resolveCurrentTermId(terms));
   }, [targetType, lockedLearnerTermId, terms]);
 
   const load = React.useCallback(async () => {

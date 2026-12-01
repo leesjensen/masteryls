@@ -279,3 +279,161 @@ test('interview: completing the final removes new-practice-run and retake-final 
   await page.getByRole('button', { name: 'Evaluation', exact: true }).click();
   await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
 });
+
+// Returns two learners' completed-final interviewUpdate rows for the interview topic so the
+// overseer "All evaluations" navigator has multiple learners to page through. Other progress
+// queries fall through to the default harness handler.
+const INTERVIEW_TOPIC_ID = '4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f';
+function installFinalEvaluationRows(page: any) {
+  page.context().route(/.*supabase.co\/rest\/v1\/progress(\?.+)?/, async (route: any) => {
+    const url = route.request().url();
+    if (route.request().method() === 'GET' && url.includes('interviewUpdate')) {
+      const row = (userId: string, createdAt: string) => ({
+        id: `iv-${userId}`,
+        createdAt,
+        userId,
+        enrollmentId: 'enroll-' + userId,
+        catalogId: '14602d77-0ff3-4267-b25e-4a7c3c47848b',
+        topicId: INTERVIEW_TOPIC_ID,
+        interactionId: null,
+        duration: 0,
+        type: 'interviewUpdate',
+        details: { mode: 'final', interviewState: 'completed', difficulty: 3, masteryScore: 71, evaluation: EVALUATION },
+      });
+      const rows = [
+        // Bud (the current root user) and Sally; the navigator sorts by learner name (Bud, Sally).
+        row('15cb92ef-d2d0-4080-8770-999516448960', '2026-01-02T00:00:00.000Z'),
+        row('afcfefde-6cab-4d49-bdf8-375972c6de3e', '2026-01-03T00:00:00.000Z'),
+      ];
+      await route.fulfill({ status: 200, json: rows, headers: { 'content-range': `0-1/2` } });
+      return;
+    }
+    await route.fallback();
+  });
+}
+
+const BUD_ID = '15cb92ef-d2d0-4080-8770-999516448960';
+const SALLY_ID = 'afcfefde-6cab-4d49-bdf8-375972c6de3e';
+
+// Two terms (Fall is current for the test's clock), each with a section; Bud is enrolled in the
+// current (Fall) term, Sally in the (future) Winter term. Lets the term filter be exercised:
+// default shows only the current-term learner, "All terms" shows both, Winter shows only Sally.
+function installTermRoutes(page: any) {
+  const catalogId = '14602d77-0ff3-4267-b25e-4a7c3c47848b';
+  const future = new Date(Date.now() + 30 * 864e5);
+  const past = new Date(Date.now() - 30 * 864e5);
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  page.context().route(/.*supabase.co\/rest\/v1\/term(\?.+)?/, async (route: any) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await route.fulfill({ json: [
+      { id: 'term-fall', catalogId, title: 'Fall', startDate: iso(past), endDate: iso(future) },
+      { id: 'term-winter', catalogId, title: 'Winter', startDate: iso(new Date(Date.now() + 60 * 864e5)), endDate: iso(new Date(Date.now() + 120 * 864e5)) },
+    ] });
+  });
+  page.context().route(/.*supabase.co\/rest\/v1\/section(\?.+)?/, async (route: any) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await route.fulfill({ json: [
+      { id: 'sec-fall', catalogId, termId: 'term-fall', title: 'Fall section', scheduleId: null, attendanceEnabled: false },
+      { id: 'sec-winter', catalogId, termId: 'term-winter', title: 'Winter section', scheduleId: null, attendanceEnabled: false },
+    ] });
+  });
+  page.context().route(/.*supabase.co\/rest\/v1\/enrollment(\?.+)?/, async (route: any) => {
+    const url = route.request().url();
+    // Only the course-wide roster query (catalogId filter, no learnerId filter) returns both
+    // learners with their sections; the per-learner lookup used during course load falls through.
+    if (route.request().method() === 'GET' && !url.includes('learnerId=eq.')) {
+      await route.fulfill({ json: [
+        { id: 'enroll-bud', catalogId, learnerId: BUD_ID, sectionId: 'sec-fall', settings: {}, progress: { mastery: 0 } },
+        { id: 'enroll-sally', catalogId, learnerId: SALLY_ID, sectionId: 'sec-winter', settings: {}, progress: { mastery: 0 } },
+      ] });
+      return;
+    }
+    await route.fallback();
+  });
+}
+
+test('interview: an overseer can page through every learner\'s final evaluation', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: true }));
+  installInterviewGemini(page);
+  installFinalEvaluationRows(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+
+  // The overseer-only tab is present even before this overseer starts a run of their own.
+  const reviewTab = page.getByRole('button', { name: 'All evaluations' });
+  await expect(reviewTab).toBeVisible();
+  await reviewTab.click();
+
+  // First learner (Bud) shows, with navigation reflecting two learners.
+  await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
+  await expect(page.getByText('Bud', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 of 2')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Previous learner' })).toBeDisabled();
+
+  // Advance to the second learner (Sally); Next then disables at the end.
+  await page.getByRole('button', { name: 'Next learner' }).click();
+  await expect(page.getByText('2 of 2')).toBeVisible();
+  await expect(page.getByText('Sally', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next learner' })).toBeDisabled();
+
+  // Previous returns to the first learner.
+  await page.getByRole('button', { name: 'Previous learner' }).click();
+  await expect(page.getByText('1 of 2')).toBeVisible();
+  await expect(page.getByText('Bud', { exact: true })).toBeVisible();
+});
+
+test('interview: Observe from the evaluation review drops into that learner and hides the review tab', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: true }));
+  installInterviewGemini(page);
+  installFinalEvaluationRows(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'All evaluations' }).click();
+
+  // Move to Sally, then observe her from the review affordance.
+  await page.getByRole('button', { name: 'Next learner' }).click();
+  await expect(page.getByText('Sally', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Observe' }).click();
+
+  // The classroom enters observe mode for that learner, and the overseer-only review tab is
+  // gone (the overseer is now scoped to the single observed learner).
+  await expect(page.getByText(/Observe mode is active for/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Exit observe' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'All evaluations' })).toHaveCount(0);
+
+  // Exiting observe restores the overseer view and the review tab.
+  await page.getByRole('button', { name: 'Exit observe' }).click();
+  await expect(page.getByText(/Observe mode is active for/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'All evaluations' })).toBeVisible();
+});
+
+test('interview: the evaluation review filters by term, defaulting to the current term', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: true }));
+  installInterviewGemini(page);
+  installFinalEvaluationRows(page);
+  installTermRoutes(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'All evaluations' }).click();
+
+  // Default is the current term (Fall) → only Bud (enrolled in Fall) is shown.
+  const termSelect = page.getByRole('combobox', { name: 'Filter by term' });
+  await expect(termSelect).toHaveValue('term-fall');
+  await expect(page.getByText('1 of 1')).toBeVisible();
+  await expect(page.getByText('Bud', { exact: true })).toBeVisible();
+
+  // All terms → both learners.
+  await termSelect.selectOption('');
+  await expect(page.getByText('1 of 2')).toBeVisible();
+
+  // Winter term → only Sally.
+  await termSelect.selectOption('term-winter');
+  await expect(page.getByText('1 of 1')).toBeVisible();
+  await expect(page.getByText('Sally', { exact: true })).toBeVisible();
+});

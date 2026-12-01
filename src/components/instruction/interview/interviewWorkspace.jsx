@@ -240,7 +240,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
       if (finalRun.completedAt) {
         const summary = summarizeInterviewRun(finalRun, finalRun.difficulty);
         await courseOps.updateInterviewProgress(
-          { state: 'completed', mode: finalRun.mode, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, evaluation: finalRun.evaluation },
+          { state: 'completed', mode: finalRun.mode, difficulty: finalRun.difficulty, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, evaluation: finalRun.evaluation },
           { force: true },
         );
       }

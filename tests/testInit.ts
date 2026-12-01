@@ -939,10 +939,12 @@ async function navigateToCourse(page: any) {
 }
 
 async function navigateToCourseNoLogin(page: any) {
-  await page.goto('http://localhost:5173/demo-courses');
-
-  // Open the course
-  await page.getByText('Rocket Science').click();
+  // A logged-out visitor opening a course directly by URL. The public browse list at
+  // /demo-courses only lists courses marked settings.public; these tests use the default
+  // (non-public) catalog fixture, so they reach the classroom by URL the way a crawler or a
+  // shared link would, rather than through the filtered browse list (that filtering has its
+  // own coverage in startAbout.spec.ts). The id is the default `catalog` fixture's id.
+  await page.goto('http://localhost:5173/course/14602d77-0ff3-4267-b25e-4a7c3c47848b');
 }
 
 async function register(page: any) {
