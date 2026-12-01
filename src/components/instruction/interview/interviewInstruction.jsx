@@ -411,6 +411,14 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       case 'overview':
         return (
           <div className="mt-4">
+            {(isPreview || !user) && (
+              <div className="not-prose mb-4 rounded border border-dashed border-gray-300 bg-gray-50 p-4 text-sm text-gray-600">
+                When a learner begins, an interview scenario is generated from these parameters.
+                {!user && (
+                  <> <a href="/" className="font-semibold underline underline-offset-2 hover:text-gray-800">Login</a> to take this assessment.</>
+                )}
+              </div>
+            )}
             <div className="not-prose mb-3 text-lg font-semibold text-gray-600">Description</div>
             {params.jobDescription && (
               <Markdown learningSession={learningSession} content={params.jobDescription} />
@@ -523,15 +531,6 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
                 </div>
               </div>
             </div>
-
-            {(isPreview || !user) && (
-              <div className="not-prose mt-4 rounded border border-dashed border-gray-300 bg-gray-50 p-4 text-sm text-gray-600">
-                When a learner begins, an interview scenario is generated from these parameters.
-                {!user && (
-                  <> <a href="/" className="font-semibold underline underline-offset-2 hover:text-gray-800">Login</a> to take this assessment.</>
-                )}
-              </div>
-            )}
           </div>
         );
 

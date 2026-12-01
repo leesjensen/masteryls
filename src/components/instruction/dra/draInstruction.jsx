@@ -1080,6 +1080,20 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
       case 'overview':
         return (
           <div className="mt-4">
+            {(isPreview || !user) && (
+              <div className="not-prose mb-4 rounded border border-dashed border-gray-300 bg-gray-50 p-4 text-sm text-gray-600">
+                When a learner begins, a scenario is generated from these parameters.
+                {!user && (
+                  <>
+                    {' '}
+                    <a href="/" className="font-semibold underline underline-offset-2 hover:text-gray-800">
+                      Login
+                    </a>{' '}
+                    to take this assessment.
+                  </>
+                )}
+              </div>
+            )}
             <div className="not-prose mb-3 text-lg font-semibold text-gray-600">Description</div>
             {params.engagementDescription && (
               <Markdown learningSession={learningSession} content={params.engagementDescription} />
@@ -1209,20 +1223,6 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
               </div>
             </div>
             </div>
-            {(isPreview || !user) && (
-              <div className="not-prose mt-4 rounded border border-dashed border-gray-300 bg-gray-50 p-4 text-sm text-gray-600">
-                When a learner begins, a scenario is generated from these parameters.
-                {!user && (
-                  <>
-                    {' '}
-                    <a href="/" className="font-semibold underline underline-offset-2 hover:text-gray-800">
-                      Login
-                    </a>{' '}
-                    to take this assessment.
-                  </>
-                )}
-              </div>
-            )}
           </div>
         );
       case 'scenario':
