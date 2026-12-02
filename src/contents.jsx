@@ -412,7 +412,7 @@ function Contents({ courseOps, learningSession, editorVisible }) {
 
   return (
     <div id="content" className="h-full overflow-auto p-2 text-sm">
-      <nav>
+      <nav className="pb-12">
         {masteryTopic && (
           <div className="mb-2 flex items-center gap-2">
             <a
