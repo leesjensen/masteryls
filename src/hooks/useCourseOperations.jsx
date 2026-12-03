@@ -1612,6 +1612,21 @@ Requirements:
     return addProgress(null, null, 'interviewUpdate', 0, { interviewState: summary.state, ...summary }, { throttleRowMs: PROGRESS_ROW_THROTTLE_MS, force });
   }
 
+  // Records that the learner opened an external video link in the current topic's content as a
+  // `videoLinkView` progress row (details carry the url + provider). It only captures the click
+  // (the "link was executed"), never watch time — playback happens on the provider's origin.
+  // addProgress already no-ops under observe mode / offline and requires an enrollment+topic, so
+  // only a real learner reading a real topic records. Errors are swallowed: a tracking miss must
+  // never interfere with the learner following the link.
+  async function recordVideoLinkView({ url, provider } = {}) {
+    if (!url) return null;
+    try {
+      return await addProgress(null, null, 'videoLinkView', 0, { url, provider: provider || null });
+    } catch {
+      return null;
+    }
+  }
+
   async function generateInterviewScenario(params) {
     return aiInterviewScenarioGenerator(params || {});
   }
@@ -3324,6 +3339,7 @@ Requirements:
     getInterviewState,
     saveInterviewState,
     updateInterviewProgress,
+    recordVideoLinkView,
     generateInterviewScenario,
     generateInterviewJobDescription,
     getInterviewSessionResponse,

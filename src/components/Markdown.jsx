@@ -14,6 +14,7 @@ import './markdown.css';
 import { scrollToAnchor } from '../utils/utils';
 import { headingSlug } from '../utils/headingSlug';
 import { resolveMarkdownHref } from '../utils/resolveMarkdownHref';
+import { classifyVideoLink } from '../utils/videoLinks';
 import { getNextScheduleDate, scheduleRowStatus } from '../utils/scheduleMarkdown';
 import { StickyNote } from 'lucide-react';
 import { markdownSanitizeSchema, sanitizeInlineStyle } from './markdownSanitize';
@@ -73,7 +74,7 @@ function scheduleDateTextFromTableRow(node) {
   return secondCellText;
 }
 
-export default function Markdown({ learningSession, content, languagePlugins = [], noteMessages = [], onMakeHeadingActive = null }) {
+export default function Markdown({ learningSession, content, languagePlugins = [], noteMessages = [], onMakeHeadingActive = null, onVideoLinkActivate = null }) {
   const { searchResults } = useSearchResults();
   const navigate = useNavigate();
   const containerRef = React.useRef(null);
@@ -316,6 +317,15 @@ export default function Markdown({ learningSession, content, languagePlugins = [
           <a
             href={resolvedHref}
             onClick={(e) => {
+              // Record a learner opening an external video link (YouTube/Panopto/etc.). The
+              // renderer only supplies onVideoLinkActivate for the live topic body, so chat/
+              // preview/export links don't record. Fire this BEFORE the modifier check so a
+              // cmd/ctrl-click (open in new tab) is still counted; it's fire-and-forget and
+              // never changes the link's behavior, so the learner sees no signifier.
+              if (onVideoLinkActivate && resolvedHref) {
+                const videoProvider = classifyVideoLink(resolvedHref);
+                if (videoProvider) onVideoLinkActivate(resolvedHref, videoProvider);
+              }
               // Let modified clicks (new tab / new window / download) fall through to the
               // browser, which uses the now-valid resolvedHref attribute.
               if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

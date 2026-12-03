@@ -1288,7 +1288,7 @@ class Service {
       p_learner_id: params.learnerId || null,
     });
     if (error) throw new Error(error.message);
-    return data || { status: 'available', topics: [], total: 0, totalSeconds: 0, totalInteractionsCompleted: 0 };
+    return data || { status: 'available', topics: [], total: 0, totalSeconds: 0, totalInteractionsCompleted: 0, totalVideoViews: 0 };
   }
 
   /**

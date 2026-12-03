@@ -226,10 +226,16 @@ export default function MarkdownInstruction({ courseOps, learningSession, user, 
     }
   }, [courseOps, canDiscuss]);
 
+  // Record external video-link clicks in the live topic body only (not preview/export). addProgress
+  // further no-ops under observe mode / offline, so only a learner reading a real topic records.
+  const handleVideoLinkActivate = React.useCallback((url, provider) => {
+    courseOps.recordVideoLinkView({ url, provider });
+  }, [courseOps]);
+
   let markdownComponent = null;
   if (markdown) {
     const headingAction = canDiscuss ? onMakeHeadingActive : null;
-    markdownComponent = <Markdown learningSession={learningSession} content={markdown} languagePlugins={languagePlugins} noteMessages={noteMessages} onMakeHeadingActive={headingAction} />;
+    markdownComponent = <Markdown learningSession={learningSession} content={markdown} languagePlugins={languagePlugins} noteMessages={noteMessages} onMakeHeadingActive={headingAction} onVideoLinkActivate={instructionState === 'learning' ? handleVideoLinkActivate : null} />;
   }
 
   return (

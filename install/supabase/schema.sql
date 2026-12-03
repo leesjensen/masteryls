@@ -197,6 +197,8 @@ create index if not exists "progressCatalogCreatedAtIdx" on public.progress ("ca
 create index if not exists "progressInstructionViewIdx" on public.progress ("catalogId", "createdAt") where type = 'instructionView';
 -- Metrics tab: deduplicate interaction completions over the same course + time range.
 create index if not exists "progressQuizSubmitIdx" on public.progress ("catalogId", "createdAt") where type = 'quizSubmit';
+-- Metrics tab: count external video-link opens by topic over the same course + time range.
+create index if not exists "progressVideoLinkViewIdx" on public.progress ("catalogId", "createdAt") where type = 'videoLinkView';
 
 -- Attendance: at most one open session per section (sections meet independently, so a course can
 -- hold several concurrent open sessions). Legacy sessions with a null sectionId are not constrained.
@@ -929,6 +931,7 @@ declare
   v_total bigint := 0;
   v_total_seconds bigint := 0;
   v_total_interactions bigint := 0;
+  v_total_videos bigint := 0;
 begin
   v_overseer := public.auth_oversees_course(auth.uid(), p_catalog_id);
 
@@ -946,37 +949,32 @@ begin
   end if;
 
   -- `count` = number of VIEWS (one row per visit; continuation rows are excluded), `seconds` = active
-  -- time (continuations included), and `interactionsCompleted` = unique learner/interaction pairs with
-  -- at least one quizSubmit, so retries do not increase the completion count.
+  -- time (continuations included), `interactionsCompleted` = unique learner/interaction pairs with at
+  -- least one quizSubmit (so retries do not increase the count), and `videoViews` = number of external
+  -- video-link opens in that topic (one row per click; no watch time is known).
   select
     coalesce(jsonb_agg(jsonb_build_object(
       'topicId', t."topicId",
       'count', t.c,
       'seconds', t.secs,
-      'interactionsCompleted', t.interactions_completed
+      'interactionsCompleted', t.interactions_completed,
+      'videoViews', t.video_views
     ) order by t.c desc, t.secs desc, t."topicId"), '[]'::jsonb),
     coalesce(sum(t.c), 0),
     coalesce(sum(t.secs), 0),
-    coalesce(sum(t.interactions_completed), 0)
-    into v_topics, v_total, v_total_seconds, v_total_interactions
+    coalesce(sum(t.interactions_completed), 0),
+    coalesce(sum(t.video_views), 0)
+    into v_topics, v_total, v_total_seconds, v_total_interactions, v_total_videos
   from (
     with scoped_progress as (
       select p.*
     from public.progress p
     where p."catalogId" = p_catalog_id
-        and p.type in ('instructionView', 'quizSubmit')
+        and p.type in ('instructionView', 'quizSubmit', 'videoLinkView')
         and p."topicId" is not null
-        and (
-          -- Keep staff out of roster-wide course/section totals, but include their activity when
-          -- the caller explicitly drills into one learner (including a learner who is course staff).
-          p_learner_id is not null
-          or not exists (
-            select 1 from public.role r
-            where r."user" = p."userId"
-              and r."right" in ('editor', 'mentor')
-              and r.object = p_catalog_id
-          )
-        )
+        -- All course members count toward these engagement metrics, course staff (editors/mentors)
+        -- included: an overseer's own topic views, interaction completions, and video opens are part
+        -- of the roster-wide totals, not just a single-learner drill-down.
         and (p_start_at is null or p."createdAt" >= p_start_at)
         and (p_end_at is null or p."createdAt" <= p_end_at)
         and (p_learner_id is null or p."userId" = p_learner_id)
@@ -996,13 +994,20 @@ begin
       from scoped_progress
       where type = 'quizSubmit' and "interactionId" is not null
       group by "topicId"
+    ), videos_by_topic as (
+      select "topicId", count(*) as video_views
+      from scoped_progress
+      where type = 'videoLinkView'
+      group by "topicId"
     )
-    select coalesce(v."topicId", i."topicId") as "topicId",
+    select coalesce(v."topicId", i."topicId", vid."topicId") as "topicId",
       coalesce(v.c, 0) as c,
       coalesce(v.secs, 0) as secs,
-      coalesce(i.completed, 0) as interactions_completed
+      coalesce(i.completed, 0) as interactions_completed,
+      coalesce(vid.video_views, 0) as video_views
     from views_by_topic v
     full outer join interactions_by_topic i on i."topicId" = v."topicId"
+    full outer join videos_by_topic vid on vid."topicId" = coalesce(v."topicId", i."topicId")
   ) t;
 
   return jsonb_build_object(
@@ -1010,7 +1015,8 @@ begin
     'topics', v_topics,
     'total', v_total,
     'totalSeconds', v_total_seconds,
-    'totalInteractionsCompleted', v_total_interactions
+    'totalInteractionsCompleted', v_total_interactions,
+    'totalVideoViews', v_total_videos
   );
 end;
 $$;

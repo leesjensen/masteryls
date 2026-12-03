@@ -32,7 +32,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
   const [selectedLearner, setSelectedLearner] = React.useState(null); // { learnerId, learnerName, learnerEmail }
   const [showLearnerList, setShowLearnerList] = React.useState(false);
   const [roster, setRoster] = React.useState([]); // overseer learner list for the type-ahead
-  const [result, setResult] = React.useState({ topics: [], total: 0, totalSeconds: 0, totalInteractionsCompleted: 0 });
+  const [result, setResult] = React.useState({ topics: [], total: 0, totalSeconds: 0, totalInteractionsCompleted: 0, totalVideoViews: 0 });
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
 
@@ -84,11 +84,12 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
           total: Number(data?.total) || 0,
           totalSeconds: Number(data?.totalSeconds) || 0,
           totalInteractionsCompleted: Number(data?.totalInteractionsCompleted) || 0,
+          totalVideoViews: Number(data?.totalVideoViews) || 0,
         });
       } catch (e) {
         if (!cancelled) {
           setError(e.message || 'Unable to load metrics.');
-          setResult({ topics: [], total: 0, totalSeconds: 0, totalInteractionsCompleted: 0 });
+          setResult({ topics: [], total: 0, totalSeconds: 0, totalInteractionsCompleted: 0, totalVideoViews: 0 });
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -134,6 +135,24 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
     [result.topics, topicTitles, course?.id],
   );
   const hiddenInteractionTopicCount = Math.max(0, result.topics.filter((topic) => (Number(topic.interactionsCompleted) || 0) > 0).length - TOP_N);
+
+  // Top N topics by external video-link opens in that topic (one per click; no watch time).
+  const videoChartItems = React.useMemo(
+    () => [...result.topics]
+      .filter((topic) => (Number(topic.videoViews) || 0) > 0)
+      .sort((a, b) => (Number(b.videoViews) || 0) - (Number(a.videoViews) || 0))
+      .slice(0, TOP_N)
+      .map((topic) => {
+        const title = topicTitles.get(String(topic.topicId).replace(/-/g, ''));
+        return {
+          label: title || 'Unknown topic',
+          value: Number(topic.videoViews) || 0,
+          href: title && course?.id ? `/course/${course.id}/topic/${topic.topicId}` : undefined,
+        };
+      }),
+    [result.topics, topicTitles, course?.id],
+  );
+  const hiddenVideoTopicCount = Math.max(0, result.topics.filter((topic) => (Number(topic.videoViews) || 0) > 0).length - TOP_N);
 
   const learnerMatches = React.useMemo(() => {
     const q = learnerQuery.trim().toLowerCase();
@@ -295,6 +314,33 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
                 items={interactionChartItems}
                 color="#3b82f6"
                 ariaLabel="Completed interactions by topic"
+                onLabelClick={(item, event) => item.href && handleInAppLinkClick(event, () => navigate(item.href))}
+              />
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className="min-w-0 rounded-lg border border-gray-200 bg-white p-4">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-sm font-semibold text-gray-800">Video views</h3>
+          <span className="text-xs text-gray-500">{result.totalVideoViews} video view{result.totalVideoViews === 1 ? '' : 's'}</span>
+        </div>
+        {loading ? (
+          <div className="py-8 text-center">
+            <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-blue-200 border-t-blue-600"></div>
+            <p className="mt-2 text-sm text-gray-600">Loading…</p>
+          </div>
+        ) : videoChartItems.length === 0 ? (
+          <p className="py-8 text-center text-sm text-gray-500">No video views in this range.</p>
+        ) : (
+          <>
+            {hiddenVideoTopicCount > 0 && <p className="mb-2 text-xs text-gray-500">Showing the top {TOP_N} of {hiddenVideoTopicCount + TOP_N} topics.</p>}
+            <div className="max-h-[60vh] overflow-auto">
+              <CategoryBarChartSvg
+                items={videoChartItems}
+                color="#3b82f6"
+                ariaLabel="Video views by topic"
                 onLabelClick={(item, event) => item.href && handleInAppLinkClick(event, () => navigate(item.href))}
               />
             </div>

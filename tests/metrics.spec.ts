@@ -29,7 +29,8 @@ function mockTopicViewsRpc(page: any, topics: any[], total: number, totalSeconds
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
     calls.push(await route.request().postDataJSON());
     const totalInteractionsCompleted = topics.reduce((sum, topic) => sum + (Number(topic.interactionsCompleted) || 0), 0);
-    await route.fulfill({ status: 200, json: { status: 'available', topics, total, totalSeconds, totalInteractionsCompleted } });
+    const totalVideoViews = topics.reduce((sum, topic) => sum + (Number(topic.videoViews) || 0), 0);
+    await route.fulfill({ status: 200, json: { status: 'available', topics, total, totalSeconds, totalInteractionsCompleted, totalVideoViews } });
   });
   return calls;
 }
@@ -68,6 +69,39 @@ test('overseer sees a Metrics tab between Roster and Pulses with topic views and
   // Each known topic label is a real anchor to that topic (so open-in-new-tab works).
   // The topic is linked from both the engagement and interactions charts.
   await expect(page.getByTestId('metrics-panel').locator(`a[href="/course/${COURSE_ID}/topic/${TOPIC1_ID}"]`)).toHaveCount(2);
+});
+
+test('overseer metrics shows a Video views chart ranking topics by external video-link opens', async ({ page }) => {
+  await initBasicCourse({ page });
+  await mockOverview(page);
+  // topic 1 drives more video opens than topic 2; totals shown in the section header.
+  mockTopicViewsRpc(page, [
+    { topicId: TOPIC1_ID, count: 5, videoViews: 9 },
+    { topicId: TOPIC2_ID, count: 2, videoViews: 3 },
+  ], 7);
+
+  await navigateToDashboard(page);
+  await page.goto(`/course/${COURSE_ID}/mastery`);
+  await page.getByRole('button', { name: 'Metrics' }).click();
+
+  const panel = page.getByTestId('metrics-panel');
+  await expect(panel.getByRole('img', { name: 'Video views by topic' })).toBeVisible();
+  await expect(panel.getByText('12 video views')).toBeVisible();
+  // The topic label in the video chart is a real anchor to that topic.
+  await expect(panel.locator(`a[href="/course/${COURSE_ID}/topic/${TOPIC1_ID}"]`).first()).toBeVisible();
+});
+
+test('overseer metrics shows an empty Video views state when no video links were opened', async ({ page }) => {
+  await initBasicCourse({ page });
+  await mockOverview(page);
+  // Topics have views but no video opens.
+  mockTopicViewsRpc(page, [{ topicId: TOPIC1_ID, count: 4 }], 4);
+
+  await navigateToDashboard(page);
+  await page.goto(`/course/${COURSE_ID}/mastery`);
+  await page.getByRole('button', { name: 'Metrics' }).click();
+
+  await expect(page.getByText('No video views in this range.')).toBeVisible();
 });
 
 test('topic labels link to the topic and the chart caps at the top 25', async ({ page }) => {
