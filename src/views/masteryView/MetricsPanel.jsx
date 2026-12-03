@@ -265,7 +265,10 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
 
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
-      <section className="min-w-0 rounded-lg border border-gray-200 bg-white p-4">
+      {/* Charts sit two-up on wide screens (and each is a bounded, dense scroll box) so several
+          metrics are visible at once instead of a single full-width stack you have to scroll. */}
+      <div className="grid gap-4 lg:grid-cols-2">
+      <section className="min-w-0 rounded-lg border border-gray-200 bg-white p-3">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-gray-800">Topic engagement</h3>
           <span className="text-xs text-gray-500">
@@ -282,10 +285,11 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
         ) : (
           <>
             {hiddenTopicCount > 0 && <p className="mb-2 text-xs text-gray-500">Showing the top {TOP_N} of {hiddenTopicCount + TOP_N} topics.</p>}
-            <div className="max-h-[60vh] overflow-auto">
+            <div className="max-h-80 overflow-auto">
               <CategoryBarChartSvg
                 items={chartItems}
                 color="#3b82f6"
+                dense
                 ariaLabel="Topic views with active time"
                 onLabelClick={(item, event) => item.href && handleInAppLinkClick(event, () => navigate(item.href))}
               />
@@ -294,7 +298,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
         )}
       </section>
 
-      <section className="min-w-0 rounded-lg border border-gray-200 bg-white p-4">
+      <section className="min-w-0 rounded-lg border border-gray-200 bg-white p-3">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-gray-800">Interactions completed</h3>
           <span className="text-xs text-gray-500">{result.totalInteractionsCompleted} completion{result.totalInteractionsCompleted === 1 ? '' : 's'}</span>
@@ -309,10 +313,11 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
         ) : (
           <>
             {hiddenInteractionTopicCount > 0 && <p className="mb-2 text-xs text-gray-500">Showing the top {TOP_N} of {hiddenInteractionTopicCount + TOP_N} topics.</p>}
-            <div className="max-h-[60vh] overflow-auto">
+            <div className="max-h-80 overflow-auto">
               <CategoryBarChartSvg
                 items={interactionChartItems}
                 color="#3b82f6"
+                dense
                 ariaLabel="Completed interactions by topic"
                 onLabelClick={(item, event) => item.href && handleInAppLinkClick(event, () => navigate(item.href))}
               />
@@ -321,7 +326,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
         )}
       </section>
 
-      <section className="min-w-0 rounded-lg border border-gray-200 bg-white p-4">
+      <section className="min-w-0 rounded-lg border border-gray-200 bg-white p-3">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-gray-800">Video views</h3>
           <span className="text-xs text-gray-500">{result.totalVideoViews} video view{result.totalVideoViews === 1 ? '' : 's'}</span>
@@ -336,10 +341,11 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
         ) : (
           <>
             {hiddenVideoTopicCount > 0 && <p className="mb-2 text-xs text-gray-500">Showing the top {TOP_N} of {hiddenVideoTopicCount + TOP_N} topics.</p>}
-            <div className="max-h-[60vh] overflow-auto">
+            <div className="max-h-80 overflow-auto">
               <CategoryBarChartSvg
                 items={videoChartItems}
                 color="#3b82f6"
+                dense
                 ariaLabel="Video views by topic"
                 onLabelClick={(item, event) => item.href && handleInAppLinkClick(event, () => navigate(item.href))}
               />
@@ -347,6 +353,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
           </>
         )}
       </section>
+      </div>
     </div>
   );
 }

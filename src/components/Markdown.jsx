@@ -178,6 +178,11 @@ export default function Markdown({ learningSession, content, languagePlugins = [
   // interactions because the `content` prop passed to ReactMarkdown changes.
   const learningSessionRef = useLatest(learningSession);
   const resolveTopicUrlRef = useLatest(resolveTopicUrl);
+  // Read through a ref so the memoized `components` map (which intentionally does NOT depend on
+  // this prop) always calls the LATEST handler — bound to the current topic. Capturing the prop
+  // directly made clicks record the topic that was active when the map was first built, not the
+  // one being viewed.
+  const onVideoLinkActivateRef = useLatest(onVideoLinkActivate);
 
   // Resolve a raw markdown href to a real, navigable app URL, so the href attribute is valid
   // whether the click is intercepted (SPA nav) or the browser follows it directly
@@ -322,9 +327,10 @@ export default function Markdown({ learningSession, content, languagePlugins = [
               // preview/export links don't record. Fire this BEFORE the modifier check so a
               // cmd/ctrl-click (open in new tab) is still counted; it's fire-and-forget and
               // never changes the link's behavior, so the learner sees no signifier.
-              if (onVideoLinkActivate && resolvedHref) {
+              const activate = onVideoLinkActivateRef.current;
+              if (activate && resolvedHref) {
                 const videoProvider = classifyVideoLink(resolvedHref);
-                if (videoProvider) onVideoLinkActivate(resolvedHref, videoProvider);
+                if (videoProvider) activate(resolvedHref, videoProvider);
               }
               // Let modified clicks (new tab / new window / download) fall through to the
               // browser, which uses the now-valid resolvedHref attribute.
