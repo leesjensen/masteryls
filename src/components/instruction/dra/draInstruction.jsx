@@ -642,7 +642,8 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
     return found;
   }
 
-  async function sendInvestigationMessage(target, text) {
+  async function sendInvestigationMessage(target, text, meta = {}) {
+    const pasteCount = Number(meta?.pasteCount) || 0;
     const conversations = details.conversations || {};
     const participantTargets = target.type === 'stakeholder' ? [target, ...listenerTargets] : [target];
     const listenerTargetKeys = participantTargets.filter((item) => item.key !== target.key).map((item) => item.key);
@@ -659,7 +660,9 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
       messages: [],
     };
     const turnId = crypto.randomUUID();
-    const withUser = [...(currentConversation.messages || []), { role: 'user', text, stage: activeStage, turnId }];
+    // Overseer-only paste annotation (learner never sees it); omit when there was no paste.
+    const userMessage = { role: 'user', text, stage: activeStage, turnId, ...(pasteCount > 0 ? { pasteCount } : {}) };
+    const withUser = [...(currentConversation.messages || []), userMessage];
     applyStateUpdate({
       ...details,
       conversations: {

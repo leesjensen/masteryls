@@ -1,5 +1,5 @@
 import React from 'react';
-import { RefreshCw, ChevronLeft, ChevronRight, Eye } from 'lucide-react';
+import { RefreshCw, ChevronLeft, ChevronRight, Eye, ClipboardPaste } from 'lucide-react';
 import InterviewEvaluation from './interviewEvaluation';
 import Spinner from '../../Spinner';
 import TermFilterSelect from '../../TermFilterSelect';
@@ -122,6 +122,14 @@ export default function InterviewEvaluationReview({ courseOps, courseId, topicId
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {current.pasteCount != null && (
+            <span
+              title={`Pasted content into the interview chat ${current.pasteCount} time${current.pasteCount === 1 ? '' : 's'} (visible to overseers only)`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${current.pasteCount > 0 ? 'border-amber-300 bg-amber-100 text-amber-800' : 'border-gray-200 bg-white text-gray-500'}`}
+            >
+              <ClipboardPaste size={13} /> {current.pasteCount} paste{current.pasteCount === 1 ? '' : 's'}
+            </span>
+          )}
           {termControl}
           {typeof onObserve === 'function' && (
             <button

@@ -232,11 +232,11 @@ export default function DraInvestigation({
     return groupNames.join(', ');
   }
 
-  async function handleSend(text) {
+  async function handleSend(text, meta) {
     if (!selectedTarget) return;
     setSending(true);
     try {
-      await onSendMessage(selectedTarget, text);
+      await onSendMessage(selectedTarget, text, meta);
     } finally {
       setSending(false);
     }

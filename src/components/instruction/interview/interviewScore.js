@@ -1,7 +1,7 @@
 // Pure scoring for an interview run. Mirrors draScore.js so the same 0-100 score can be
 // computed where progress/mastery is recorded (no React) as is shown in InterviewEvaluation.
 
-import { calculateAttributeScore, calculateDimensionScore, scoreToRatingLevel } from '../dra/draScore';
+import { calculateAttributeScore, calculateDimensionScore, scoreToRatingLevel } from '../dra/draScore.js';
 
 /**
  * Computes the overall 0-100 assessment score from an interview evaluation.
@@ -51,6 +51,20 @@ export function computeInterviewScore(evaluation, difficulty = 3) {
 }
 
 /**
+ * Picks which stored run to restore when an interview topic loads. A learner sees their
+ * explicitly-selected practice run first, falling back to the final. An overseer who is
+ * *observing* arrived from that learner's final evaluation (the "All evaluations" Observe
+ * handoff), so they see the final first, falling back to a practice run only if there is no
+ * final. Returns null when the state holds no runs. Pure so the selection is unit-tested.
+ */
+export function selectInterviewRunToRestore(state, { observing = false } = {}) {
+  const practiceRuns = Array.isArray(state?.practiceRuns) ? state.practiceRuns : [];
+  const selectedPractice = practiceRuns.find((run) => run?.runId === state?.selectedPracticeRunId) || null;
+  const finalRun = state?.finalRun || null;
+  return observing ? (finalRun || selectedPractice || null) : (selectedPractice || finalRun || null);
+}
+
+/**
  * Rolls a single interview run's details into the compact summary stored in
  * enrollment.progress[topicId] and used by the learner MasteryView.
  */
@@ -65,7 +79,27 @@ export function summarizeInterviewRun(run, difficulty) {
     level: scored ? scored.level : null,
     sessionsCompleted,
     totalSessions,
+    pasteCount: countRunPastes(run),
   };
+}
+
+/**
+ * Totals how many times the learner pasted content into the interview chat across every
+ * session of a run (summing each user message's `pasteCount`). Surfaced only to overseers
+ * (the "All evaluations" review and observe-mode transcript highlight); never shown to the
+ * learner.
+ */
+export function countRunPastes(run) {
+  const sessions = Array.isArray(run?.sessions) ? run.sessions : [];
+  return sessions.reduce(
+    (runTotal, session) =>
+      runTotal +
+      (Array.isArray(session?.messages) ? session.messages : []).reduce(
+        (sessionTotal, message) => sessionTotal + (message?.role === 'user' ? Number(message.pasteCount) || 0 : 0),
+        0,
+      ),
+    0,
+  );
 }
 
 /**

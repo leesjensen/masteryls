@@ -40,12 +40,16 @@ export function latestFinalInterviewEvaluations(progressRows) {
     const details = row.details || {};
     const difficulty = Number(details.difficulty);
     const masteryScore = Number(details.masteryScore);
+    const pasteCount = Number(details.pasteCount);
     return {
       userId: row.userId,
       createdAt: row.createdAt,
       evaluation: details.evaluation,
       difficulty: Number.isFinite(difficulty) ? difficulty : null,
       masteryScore: Number.isFinite(masteryScore) ? masteryScore : null,
+      // Overseer-only: how many times the learner pasted into the chat during the final run.
+      // Legacy rows predate the field → null (unknown), rendered distinctly from a real 0.
+      pasteCount: Number.isFinite(pasteCount) ? pasteCount : null,
     };
   });
 }

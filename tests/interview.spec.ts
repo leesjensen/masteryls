@@ -288,7 +288,7 @@ function installFinalEvaluationRows(page: any) {
   page.context().route(/.*supabase.co\/rest\/v1\/progress(\?.+)?/, async (route: any) => {
     const url = route.request().url();
     if (route.request().method() === 'GET' && url.includes('interviewUpdate')) {
-      const row = (userId: string, createdAt: string) => ({
+      const row = (userId: string, createdAt: string, pasteCount?: number) => ({
         id: `iv-${userId}`,
         createdAt,
         userId,
@@ -298,11 +298,12 @@ function installFinalEvaluationRows(page: any) {
         interactionId: null,
         duration: 0,
         type: 'interviewUpdate',
-        details: { mode: 'final', interviewState: 'completed', difficulty: 3, masteryScore: 71, evaluation: EVALUATION },
+        details: { mode: 'final', interviewState: 'completed', difficulty: 3, masteryScore: 71, evaluation: EVALUATION, ...(pasteCount != null ? { pasteCount } : {}) },
       });
       const rows = [
         // Bud (the current root user) and Sally; the navigator sorts by learner name (Bud, Sally).
-        row('15cb92ef-d2d0-4080-8770-999516448960', '2026-01-02T00:00:00.000Z'),
+        // Bud's final carries a paste count; Sally's row omits the field (legacy → no chip).
+        row('15cb92ef-d2d0-4080-8770-999516448960', '2026-01-02T00:00:00.000Z', 2),
         row('afcfefde-6cab-4d49-bdf8-375972c6de3e', '2026-01-03T00:00:00.000Z'),
       ];
       await route.fulfill({ status: 200, json: rows, headers: { 'content-range': `0-1/2` } });
@@ -371,12 +372,16 @@ test('interview: an overseer can page through every learner\'s final evaluation'
   await expect(page.getByText('Bud', { exact: true })).toBeVisible();
   await expect(page.getByText('1 of 2')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Previous learner' })).toBeDisabled();
+  // Overseer-only paste count: Bud's final recorded 2 pastes.
+  await expect(page.getByText('2 pastes')).toBeVisible();
 
   // Advance to the second learner (Sally); Next then disables at the end.
   await page.getByRole('button', { name: 'Next learner' }).click();
   await expect(page.getByText('2 of 2')).toBeVisible();
   await expect(page.getByText('Sally', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next learner' })).toBeDisabled();
+  // Sally's row predates the field → no paste chip shown.
+  await expect(page.getByText('pastes')).toHaveCount(0);
 
   // Previous returns to the first learner.
   await page.getByRole('button', { name: 'Previous learner' }).click();

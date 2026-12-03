@@ -11,7 +11,7 @@ import InterviewEvaluationReview from './interviewEvaluationReview';
 import Spinner from '../../Spinner';
 import ConfirmDialog from '../../../hooks/confirmDialog.jsx';
 import { generateId } from '../../../utils/utils';
-import { summarizeInterviewRun } from './interviewScore';
+import { summarizeInterviewRun, selectInterviewRunToRestore } from './interviewScore';
 
 function formatRunDate(value) {
   if (!value) return '';
@@ -81,14 +81,23 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
 
   React.useEffect(() => {
     if (!user || isPreview) { setLoadingState(false); return; }
+    // Re-run keyed on the enrollment too, not just the topic: the overseer "Observe" handoff
+    // navigates to the *same* interview topic as the observed learner, so without the
+    // enrollment in the deps this effect never re-fired and the overseer kept seeing their own
+    // run. Reset local run state up front (and cancel a superseded fetch) so a stale run from
+    // the previous enrollment never lingers while the observed learner's state loads.
+    let cancelled = false;
+    setLoadingState(true);
+    setRun(null);
+    setFullState(null);
+    prevRunIdRef.current = null;
     courseOps.getInterviewState().then((state) => {
+      if (cancelled) return;
       setFullState(state);
-      // Prefer restoring the explicitly-selected practice run; otherwise fall back to the
-      // final run (if one exists) rather than leaving `run` unset - the final was never
-      // being restored on reload at all, which is what let "Start final interview" reappear
-      // after the final had already been completed.
-      const existingPractice = (state?.practiceRuns || []).find((r) => r.runId === state.selectedPracticeRunId) || null;
-      const existing = existingPractice || state?.finalRun || null;
+      // Restore the right run: a learner's own selected practice run (falling back to the
+      // final so "Start final interview" can't reappear after completion), but the final
+      // first when observing — the overseer came from that learner's final evaluation.
+      const existing = selectInterviewRunToRestore(state, { observing: isObserving });
       // Pre-seed ref so the auto-navigate effect doesn't fire for an existing run
       if (existing) prevRunIdRef.current = existing.runId;
       setRun(existing);
@@ -98,7 +107,8 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       if (savedTab) setActiveTab(savedTab);
       setLoadingState(false);
     });
-  }, [learningSession?.topic?.id]);
+    return () => { cancelled = true; };
+  }, [learningSession?.topic?.id, learningSession?.enrollment?.id]);
 
   React.useEffect(() => {
     if (run?.runId && run.runId !== prevRunIdRef.current) {
@@ -237,7 +247,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       setRun(completedRun);
       const summary = summarizeInterviewRun(completedRun, completedRun.difficulty);
       await courseOps.updateInterviewProgress(
-        { state: 'completed', mode: completedRun.mode, difficulty: completedRun.difficulty, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, evaluation: completedRun.evaluation },
+        { state: 'completed', mode: completedRun.mode, difficulty: completedRun.difficulty, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, pasteCount: summary.pasteCount, evaluation: completedRun.evaluation },
         { force: true },
       );
       selectTab('evaluation');

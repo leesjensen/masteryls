@@ -1,4 +1,5 @@
 import React from 'react';
+import { ClipboardPaste } from 'lucide-react';
 import Markdown from '../Markdown';
 
 export default function ChatPanel({
@@ -16,6 +17,14 @@ export default function ChatPanel({
   const [input, setInput] = React.useState('');
   const inputRef = React.useRef(null);
   const messageListRef = React.useRef(null);
+  // Count paste events that compose the current message. Threaded to onSend so the stored
+  // message can be annotated — the learner never sees this, but an overseer observing the
+  // topic does (revealPaste below). Reset after each send and when the box is emptied.
+  const pasteCountRef = React.useRef(0);
+
+  // Only a root/editor/mentor *observing* this learner's topic sees the paste annotation; the
+  // learner's own session has no observeMode, so they never see any signifier.
+  const revealPaste = Boolean(learningSession?.observeMode);
 
   React.useLayoutEffect(() => {
     const container = messageListRef.current;
@@ -30,14 +39,18 @@ export default function ChatPanel({
   async function handleSend() {
     const text = input.trim();
     if (!text || sending || readOnly) return;
+    const pasteCount = pasteCountRef.current;
+    pasteCountRef.current = 0;
     setInput('');
     onInputChange?.('');
     if (inputRef.current) inputRef.current.style.height = 'auto';
-    await onSend(text);
+    await onSend(text, { pasteCount });
     inputRef.current?.focus();
   }
 
   function handleChange(e) {
+    // Clearing the box drops any paste that was deleted rather than sent.
+    if (e.target.value === '') pasteCountRef.current = 0;
     setInput(e.target.value);
     onInputChange?.(e.target.value);
   }
@@ -48,20 +61,33 @@ export default function ChatPanel({
         {messages.length === 0 && !sending && (
           <p className="text-sm text-gray-400 text-center py-8">{emptyText}</p>
         )}
-        {messages.map((m, i) => (
-          <div key={m.id || i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`rounded-lg px-3 py-2 max-w-[80%] break-words ${m.role === 'user' ? 'border-2 border-blue-500 text-gray-800' : 'border-2 border-gray-400'}`}>
-              {m.role === 'model' && (m.speakerName || m.speakerRole) && (
-                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-                  {m.speakerName}{m.speakerRole ? ` · ${m.speakerRole}` : ''}
+        {messages.map((m, i) => {
+          const pasteCount = Number(m.pasteCount) || 0;
+          const flagPaste = revealPaste && m.role === 'user' && pasteCount > 0;
+          return (
+            <div key={m.id || i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <div className="max-w-[80%]">
+                {flagPaste && (
+                  <div className="mb-1 flex justify-end">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800" title="This response included pasted content (visible to overseers only)">
+                      <ClipboardPaste size={11} /> Pasted{pasteCount > 1 ? ` ×${pasteCount}` : ''}
+                    </span>
+                  </div>
+                )}
+                <div className={`rounded-lg px-3 py-2 break-words ${m.role === 'user' ? (flagPaste ? 'border-2 border-amber-500 bg-amber-50 text-gray-800' : 'border-2 border-blue-500 text-gray-800') : 'border-2 border-gray-400'}`}>
+                  {m.role === 'model' && (m.speakerName || m.speakerRole) && (
+                    <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                      {m.speakerName}{m.speakerRole ? ` · ${m.speakerRole}` : ''}
+                    </div>
+                  )}
+                  <div className="markdown-body text-sm">
+                    <Markdown learningSession={learningSession} content={m.text} />
+                  </div>
                 </div>
-              )}
-              <div className="markdown-body text-sm">
-                <Markdown learningSession={learningSession} content={m.text} />
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
         {sending && (
           <div className="flex justify-start">
             <div className="rounded-lg px-3 py-2 border-2 border-gray-300 bg-gray-50">
@@ -89,6 +115,7 @@ export default function ChatPanel({
               ref={inputRef}
               value={input}
               onChange={handleChange}
+              onPaste={() => { pasteCountRef.current += 1; }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();

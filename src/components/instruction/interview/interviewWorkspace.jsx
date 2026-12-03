@@ -148,9 +148,10 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
     setRun(updatedRun);
   }
 
-  async function handleSend(text) {
+  async function handleSend(text, meta = {}) {
     if (!currentSession) return;
 
+    const pasteCount = Number(meta?.pasteCount) || 0;
     const userMessage = {
       id: generateId(),
       role: 'user',
@@ -158,6 +159,8 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
       speakerName: 'You',
       speakerRole: '',
       text,
+      // Overseer-only paste annotation (learner never sees it); omit when there was no paste.
+      ...(pasteCount > 0 ? { pasteCount } : {}),
     };
 
     setSending(true);
@@ -240,7 +243,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
       if (finalRun.completedAt) {
         const summary = summarizeInterviewRun(finalRun, finalRun.difficulty);
         await courseOps.updateInterviewProgress(
-          { state: 'completed', mode: finalRun.mode, difficulty: finalRun.difficulty, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, evaluation: finalRun.evaluation },
+          { state: 'completed', mode: finalRun.mode, difficulty: finalRun.difficulty, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, pasteCount: summary.pasteCount, evaluation: finalRun.evaluation },
           { force: true },
         );
       }

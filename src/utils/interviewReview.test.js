@@ -51,6 +51,15 @@ test('latestFinalInterviewEvaluations yields null difficulty/masteryScore for le
   assert.equal(entry.masteryScore, null);
 });
 
+test('latestFinalInterviewEvaluations carries pasteCount, distinguishing a real 0 from legacy null', () => {
+  const [withPastes] = latestFinalInterviewEvaluations([finalRow({ details: { mode: 'final', interviewState: 'completed', evaluation: {}, pasteCount: 3 } })]);
+  assert.equal(withPastes.pasteCount, 3);
+  const [zeroPastes] = latestFinalInterviewEvaluations([finalRow({ details: { mode: 'final', interviewState: 'completed', evaluation: {}, pasteCount: 0 } })]);
+  assert.equal(zeroPastes.pasteCount, 0);
+  const [legacy] = latestFinalInterviewEvaluations([finalRow({ details: { mode: 'final', interviewState: 'completed', evaluation: {} } })]);
+  assert.equal(legacy.pasteCount, null);
+});
+
 test('latestFinalInterviewEvaluations tolerates empty/undefined input', () => {
   assert.deepEqual(latestFinalInterviewEvaluations([]), []);
   assert.deepEqual(latestFinalInterviewEvaluations(undefined), []);
