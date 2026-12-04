@@ -288,7 +288,7 @@ function installFinalEvaluationRows(page: any) {
   page.context().route(/.*supabase.co\/rest\/v1\/progress(\?.+)?/, async (route: any) => {
     const url = route.request().url();
     if (route.request().method() === 'GET' && url.includes('interviewUpdate')) {
-      const row = (userId: string, createdAt: string, pasteCount?: number) => ({
+      const row = (userId: string, createdAt: string, pasteCount?: number, startedAt?: number) => ({
         id: `iv-${userId}`,
         createdAt,
         userId,
@@ -298,12 +298,13 @@ function installFinalEvaluationRows(page: any) {
         interactionId: null,
         duration: 0,
         type: 'interviewUpdate',
-        details: { mode: 'final', interviewState: 'completed', difficulty: 3, masteryScore: 71, evaluation: EVALUATION, ...(pasteCount != null ? { pasteCount } : {}) },
+        details: { mode: 'final', interviewState: 'completed', difficulty: 3, masteryScore: 71, evaluation: EVALUATION, ...(pasteCount != null ? { pasteCount } : {}), ...(startedAt != null ? { startedAt } : {}) },
       });
       const rows = [
         // Bud (the current root user) and Sally; the navigator sorts by learner name (Bud, Sally).
         // Bud's final carries a paste count; Sally's row omits the field (legacy → no chip).
-        row('15cb92ef-d2d0-4080-8770-999516448960', '2026-01-02T00:00:00.000Z', 2),
+        // Bud's final records a start 30 minutes before completion (→ "Total time 30m").
+        row('15cb92ef-d2d0-4080-8770-999516448960', '2026-01-02T00:00:00.000Z', 2, Date.parse('2026-01-01T23:30:00.000Z')),
         row('afcfefde-6cab-4d49-bdf8-375972c6de3e', '2026-01-03T00:00:00.000Z'),
       ];
       await route.fulfill({ status: 200, json: rows, headers: { 'content-range': `0-1/2` } });
@@ -374,10 +375,15 @@ test('interview: an overseer can page through every learner\'s final evaluation'
   await expect(page.getByRole('button', { name: 'Previous learner' })).toBeDisabled();
   // Overseer-only paste count: Bud's final recorded 2 pastes.
   await expect(page.getByText('2 pastes')).toBeVisible();
+  // Completion date + total time live in the shared Evaluation Snapshot (learners see it too).
+  await expect(page.getByTestId('interview-evaluation-completion')).toContainText('Completed');
+  await expect(page.getByTestId('interview-evaluation-completion')).toContainText('Total time 30m');
 
   // Advance to the second learner (Sally); Next then disables at the end.
   await page.getByRole('button', { name: 'Next learner' }).click();
   await expect(page.getByText('2 of 2')).toBeVisible();
+  // Sally's legacy row has no recorded or derivable start → completion shown, no total time.
+  await expect(page.getByTestId('interview-evaluation-completion')).not.toContainText('Total time');
   await expect(page.getByText('Sally', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next learner' })).toBeDisabled();
   // Sally's row predates the field → no paste chip shown.

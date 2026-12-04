@@ -3,6 +3,7 @@ import { AlertTriangle } from 'lucide-react';
 import { DimensionCard, getRatingTone, formatWholeNumber } from '../../shared/EvaluationDimension';
 import { scoreToRatingLevel } from '../dra/draScore';
 import { computeInterviewScore } from './interviewScore';
+import { formatDurationShort } from '../../../utils/metricsRange';
 
 const CONCERN_STYLES = {
   Minor: { badge: 'bg-yellow-100 text-yellow-800 border-yellow-300', row: 'border-yellow-200 bg-yellow-50' },
@@ -63,7 +64,15 @@ function CharacterStat({ competency, disposition, characterScore, processMultipl
   );
 }
 
-export default function InterviewEvaluation({ evaluation, difficulty = 3 }) {
+function formatCompletedDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+// `completedAt` (date/epoch) and `elapsedSeconds` (start → completion, breaks included) are
+// optional; the snapshot shows them only for a completed run (omitted mid-run / unknown).
+export default function InterviewEvaluation({ evaluation, difficulty = 3, completedAt = null, elapsedSeconds = null }) {
   if (!evaluation) return null;
 
   const result = computeInterviewScore(evaluation, difficulty);
@@ -89,6 +98,14 @@ export default function InterviewEvaluation({ evaluation, difficulty = 3 }) {
               <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${overallTone.chip}`}>{level}</span>
               <span className="rounded-full border border-gray-300 bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700">Difficulty {difficulty}</span>
             </div>
+            {formatCompletedDate(completedAt) && (
+              <div className="mt-2 text-sm text-gray-700" data-testid="interview-evaluation-completion">
+                Completed {formatCompletedDate(completedAt)}
+                {elapsedSeconds != null && (
+                  <span title="Time from starting the interview to completing it (includes any breaks)"> · Total time {formatDurationShort(elapsedSeconds)}</span>
+                )}
+              </div>
+            )}
             <div className="mt-2 text-sm text-gray-600">Sessions are the main driver of the score. Character reflects Competency and Disposition, and determines how much of the session score counts.</div>
           </div>
         </div>

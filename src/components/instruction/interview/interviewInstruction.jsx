@@ -247,7 +247,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       setRun(completedRun);
       const summary = summarizeInterviewRun(completedRun, completedRun.difficulty);
       await courseOps.updateInterviewProgress(
-        { state: 'completed', mode: completedRun.mode, difficulty: completedRun.difficulty, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, pasteCount: summary.pasteCount, evaluation: completedRun.evaluation },
+        { state: 'completed', mode: completedRun.mode, difficulty: completedRun.difficulty, startedAt: completedRun.createdAt ?? null, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, pasteCount: summary.pasteCount, evaluation: completedRun.evaluation },
         { force: true },
       );
       selectTab('evaluation');
@@ -609,7 +609,12 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
         if (!run?.evaluation) return <div className="mt-4 text-sm text-gray-500">Complete at least one session to see an evaluation.</div>;
         return (
           <div className="mt-4">
-            <InterviewEvaluation evaluation={run.evaluation} difficulty={run.difficulty || params.difficulty} />
+            <InterviewEvaluation
+              evaluation={run.evaluation}
+              difficulty={run.difficulty || params.difficulty}
+              completedAt={run.completedAt}
+              elapsedSeconds={run.completedAt && run.createdAt && run.completedAt >= run.createdAt ? Math.round((run.completedAt - run.createdAt) / 1000) : null}
+            />
           </div>
         );
 

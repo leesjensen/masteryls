@@ -26,9 +26,52 @@ export function isCompletedFinalInterviewRow(row) {
 // Reduces interviewUpdate progress rows to one entry per learner (their latest completed
 // final evaluation), newest completion kept when a learner somehow has more than one.
 // Returns plain data (no roster join); the caller attaches learner names and sorts.
+// True for a non-completed FINAL interview row (the start-of-run row and the per-session
+// in-progress updates). The earliest one before a completion marks when that final began.
+function isInProgressFinalInterviewRow(row) {
+  const details = row?.details;
+  if (!details || !row?.userId || details.mode !== 'final') return false;
+  return (details.interviewState || details.state) !== 'completed';
+}
+
+// When the learner started the final run that ended in `completedRow`: the row's own
+// `startedAt` (recorded on completions going forward), else — for legacy rows — the
+// earliest in-progress final row for that learner after any earlier completed final.
+// Returns epoch ms or null when it cannot be determined.
+function finalRunStartTime(completedRow, userRows) {
+  const recorded = new Date(completedRow?.details?.startedAt ?? NaN).getTime();
+  if (Number.isFinite(recorded) && recorded > 0) return recorded;
+  const completedAt = rowTime(completedRow);
+  let floor = 0;
+  for (const row of userRows) {
+    const t = rowTime(row);
+    if (row !== completedRow && isCompletedFinalInterviewRow(row) && t < completedAt && t > floor) floor = t;
+  }
+  let start = null;
+  for (const row of userRows) {
+    if (!isInProgressFinalInterviewRow(row)) continue;
+    const t = rowTime(row);
+    if (t > floor && t <= completedAt && (start === null || t < start)) start = t;
+  }
+  return start;
+}
+
+// Total wall-clock seconds from the start of the final run to its completion, or null.
+export function finalRunElapsedSeconds(completedRow, userRows) {
+  const start = finalRunStartTime(completedRow, userRows || []);
+  const end = rowTime(completedRow);
+  if (start === null || !end || end < start) return null;
+  return Math.round((end - start) / 1000);
+}
+
 export function latestFinalInterviewEvaluations(progressRows) {
   const latestByUser = new Map();
+  const rowsByUser = new Map();
   for (const row of progressRows || []) {
+    if (row?.userId) {
+      if (!rowsByUser.has(row.userId)) rowsByUser.set(row.userId, []);
+      rowsByUser.get(row.userId).push(row);
+    }
     if (!isCompletedFinalInterviewRow(row)) continue;
     const current = latestByUser.get(row.userId);
     if (!current || rowTime(row) > rowTime(current.row)) {
@@ -50,6 +93,8 @@ export function latestFinalInterviewEvaluations(progressRows) {
       // Overseer-only: how many times the learner pasted into the chat during the final run.
       // Legacy rows predate the field → null (unknown), rendered distinctly from a real 0.
       pasteCount: Number.isFinite(pasteCount) ? pasteCount : null,
+      // Wall-clock time from starting the final run to completing it (includes breaks).
+      elapsedSeconds: finalRunElapsedSeconds(row, rowsByUser.get(row.userId)),
     };
   });
 }

@@ -74,3 +74,38 @@ test('sortEvaluationsByLearner orders by name, falling back to email then id', (
   const sorted = sortEvaluationsByLearner([{ userId: 'u1' }, { userId: 'u2' }, { userId: 'u3' }, { userId: 'u4' }], learners);
   assert.deepEqual(sorted.map((e) => e.userId), ['u2', 'u3', 'u4', 'u1']);
 });
+
+test('latestFinalInterviewEvaluations uses recorded startedAt for total time', () => {
+  const [entry] = latestFinalInterviewEvaluations([
+    { userId: 'u1', createdAt: '2026-12-01T10:30:00Z', details: { mode: 'final', interviewState: 'completed', evaluation: {}, startedAt: Date.parse('2026-12-01T10:00:00Z') } },
+  ]);
+  assert.equal(entry.elapsedSeconds, 1800);
+});
+
+test('latestFinalInterviewEvaluations derives legacy total time from the earliest in-progress final row', () => {
+  const rows = [
+    { userId: 'u1', createdAt: '2026-12-01T09:00:00Z', details: { mode: 'practice', interviewState: 'inProgress' } },
+    { userId: 'u1', createdAt: '2026-12-01T10:00:00Z', details: { mode: 'final', interviewState: 'inProgress', sessionsCompleted: 0 } },
+    { userId: 'u1', createdAt: '2026-12-01T10:20:00Z', details: { mode: 'final', interviewState: 'inProgress', sessionsCompleted: 1 } },
+    { userId: 'u1', createdAt: '2026-12-01T10:45:00Z', details: { mode: 'final', interviewState: 'completed', evaluation: {} } },
+    { userId: 'u2', createdAt: '2026-12-01T08:00:00Z', details: { mode: 'final', interviewState: 'inProgress' } },
+  ];
+  const u1 = latestFinalInterviewEvaluations(rows).find((r) => r.userId === 'u1');
+  assert.equal(u1.elapsedSeconds, 45 * 60);
+});
+
+test('latestFinalInterviewEvaluations ignores in-progress rows from before an earlier completed final', () => {
+  const rows = [
+    { userId: 'u1', createdAt: '2026-12-01T08:00:00Z', details: { mode: 'final', interviewState: 'inProgress' } },
+    { userId: 'u1', createdAt: '2026-12-01T08:30:00Z', details: { mode: 'final', interviewState: 'completed', evaluation: {} } },
+    { userId: 'u1', createdAt: '2026-12-02T10:00:00Z', details: { mode: 'final', interviewState: 'inProgress' } },
+    { userId: 'u1', createdAt: '2026-12-02T10:10:00Z', details: { mode: 'final', interviewState: 'completed', evaluation: {} } },
+  ];
+  const [entry] = latestFinalInterviewEvaluations(rows);
+  assert.equal(entry.elapsedSeconds, 600);
+});
+
+test('latestFinalInterviewEvaluations yields null total time when the start is unknown', () => {
+  const [entry] = latestFinalInterviewEvaluations([{ userId: 'u1', createdAt: '2026-12-01T10:00:00Z', details: { mode: 'final', interviewState: 'completed', evaluation: {} } }]);
+  assert.equal(entry.elapsedSeconds, null);
+});

@@ -6,12 +6,6 @@ import TermFilterSelect from '../../TermFilterSelect';
 import useTermFilter from '../../../hooks/useTermFilter';
 import { latestFinalInterviewEvaluations, sortEvaluationsByLearner } from '../../../utils/interviewReview';
 
-function formatDate(value) {
-  if (!value) return '';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
-
 // Overseer-only navigator (root/editor/mentor) that pages through every learner's completed
 // FINAL job-interview evaluation for the current topic. Data comes from the append-only
 // `progress` log (interviewUpdate rows already carry the full evaluation), joined to the
@@ -117,8 +111,7 @@ export default function InterviewEvaluationReview({ courseOps, courseId, topicId
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold text-gray-900">{learnerLabel}</div>
           <div className="text-xs text-gray-500">
-            {showEmail && <span>{learner.email} · </span>}
-            Final completed {formatDate(current.createdAt)}
+            {showEmail ? learner.email : 'Final interview'}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -154,7 +147,7 @@ export default function InterviewEvaluationReview({ courseOps, courseId, topicId
         </div>
       </div>
 
-      <InterviewEvaluation evaluation={current.evaluation} difficulty={current.difficulty ?? difficulty} />
+      <InterviewEvaluation evaluation={current.evaluation} difficulty={current.difficulty ?? difficulty} completedAt={current.createdAt} elapsedSeconds={current.elapsedSeconds} />
     </div>
   );
 }
