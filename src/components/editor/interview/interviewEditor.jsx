@@ -116,6 +116,21 @@ export default function InterviewEditor({ courseOps, learningSession }) {
               </div>
             </section>
 
+            {model.finalMode && (
+              <section className="space-y-2">
+                <h2 className="text-sm font-semibold text-gray-700">Final instructions</h2>
+                <p className="text-xs text-gray-500">Optional. Shown to the learner when they start the final interview; they must acknowledge them before it begins. Markdown is supported.</p>
+                <textarea
+                  value={model.finalInstructions}
+                  onChange={(e) => updateModel({ finalInstructions: e.target.value })}
+                  className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+                  rows={5}
+                  placeholder="e.g. Complete the final in one sitting. Do not use outside resources or paste prepared answers."
+                  aria-label="Final instructions"
+                />
+              </section>
+            )}
+
             <section className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-gray-700">Job description</h2>

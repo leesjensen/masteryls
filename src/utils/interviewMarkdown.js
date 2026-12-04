@@ -20,6 +20,9 @@ export function createEmptyInterviewModel(title = '') {
     practiceMode: true,
     finalMode: false,
     learningOutcomes: '',
+    // Optional Markdown shown to the learner when they start a FINAL run; they must
+    // acknowledge it before the final begins. Empty → no acknowledgment step.
+    finalInstructions: '',
   };
 }
 
@@ -43,6 +46,7 @@ function normalizeModel(raw, title = '') {
   }
 
   model.learningOutcomes = typeof model.learningOutcomes === 'string' ? model.learningOutcomes : '';
+  model.finalInstructions = typeof model.finalInstructions === 'string' ? model.finalInstructions : '';
 
   return model;
 }
@@ -80,6 +84,12 @@ export function serializeInterviewMarkdown(model) {
   lines.push('');
   lines.push(m.learningOutcomes || '_Learning outcomes to be defined._');
   lines.push('');
+  if (m.finalMode && m.finalInstructions.trim()) {
+    lines.push('## Final Instructions');
+    lines.push('');
+    lines.push(m.finalInstructions);
+    lines.push('');
+  }
   lines.push(`## ${INTERVIEW_DEFINITION_HEADING}`);
   lines.push('');
   lines.push('```json');
@@ -88,6 +98,14 @@ export function serializeInterviewMarkdown(model) {
   lines.push('');
 
   return lines.join('\n');
+}
+
+// The instructions a learner must acknowledge before starting a final run, or '' when the
+// topic has none (or no final mode), in which case the final starts without a prompt.
+export function finalInstructionsFor(model) {
+  if (!model?.finalMode) return '';
+  const text = typeof model.finalInstructions === 'string' ? model.finalInstructions.trim() : '';
+  return text;
 }
 
 export function createInitialInterviewMarkdown(title = '') {

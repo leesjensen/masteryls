@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { BadgeCheck, CircleDashed } from 'lucide-react';
-import { parseInterviewMarkdown } from '../../../utils/interviewMarkdown';
+import { parseInterviewMarkdown, finalInstructionsFor } from '../../../utils/interviewMarkdown';
 import Markdown from '../../Markdown';
 import Tabs from '../../Tabs';
 import CoachPanel from '../../shared/CoachPanel';
@@ -10,6 +10,7 @@ import InterviewEvaluation from './interviewEvaluation';
 import InterviewEvaluationReview from './interviewEvaluationReview';
 import Spinner from '../../Spinner';
 import ConfirmDialog from '../../../hooks/confirmDialog.jsx';
+import FinalInstructionsDialog from './finalInstructionsDialog';
 import { generateId } from '../../../utils/utils';
 import { summarizeInterviewRun, selectInterviewRunToRestore } from './interviewScore';
 
@@ -75,6 +76,8 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   const canFinal = params.finalMode;
   const busy = Boolean(busyAction);
   const completeDialogRef = React.useRef(null);
+  const finalInstructionsDialogRef = React.useRef(null);
+  const finalInstructions = finalInstructionsFor(params);
 
   // Auto-navigate to Scenario tab only when a genuinely new run is created (not on restore)
   const prevRunIdRef = React.useRef(null);
@@ -154,7 +157,18 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
     await courseOps.saveInterviewState(updatedState);
   }
 
-  async function startRun(mode) {
+  // Entry point for every "start" button. A final on a topic with author instructions first
+  // shows them and waits for the learner's acknowledgment; everything else starts directly.
+  function requestStartRun(mode) {
+    if (busy) return;
+    if (mode === 'final' && finalInstructions) {
+      finalInstructionsDialogRef.current?.showModal();
+      return;
+    }
+    startRun(mode);
+  }
+
+  async function startRun(mode, { instructionsAcknowledgedAt = null } = {}) {
     setBusyAction(mode === 'final' ? 'startFinal' : 'startPractice');
     try {
       const scenarioData = await courseOps.generateInterviewScenario({
@@ -190,6 +204,8 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
         evaluation: null,
         coaching: null,
         completedAt: null,
+        // When the learner acknowledged the author's final instructions (final runs only).
+        ...(instructionsAcknowledgedAt ? { instructionsAcknowledgedAt } : {}),
       };
 
       const currentState = fullState || { practiceRuns: [], selectedPracticeRunId: null, finalRun: null };
@@ -349,13 +365,13 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
           </p>
           <div className="flex flex-wrap gap-2">
             {canPractice && (
-              <button disabled={busy} onClick={() => startRun('practice')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
+              <button disabled={busy} onClick={() => requestStartRun('practice')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
                 {busyAction === 'startPractice' && <Spinner />}
                 {busyAction === 'startPractice' ? 'Generating…' : 'Start practice interview'}
               </button>
             )}
             {canFinal && (
-              <button disabled={busy} onClick={() => startRun('final')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-60">
+              <button disabled={busy} onClick={() => requestStartRun('final')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-60">
                 {busyAction === 'startFinal' && <Spinner />}
                 {busyAction === 'startFinal' ? 'Generating…' : 'Start final interview'}
               </button>
@@ -396,13 +412,13 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
           {!locked && !finalCompleted && (
             <div className="flex flex-wrap gap-2">
               {canPractice && (
-                <button disabled={busy} onClick={() => startRun('practice')} className="inline-flex items-center gap-2 px-3 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
+                <button disabled={busy} onClick={() => requestStartRun('practice')} className="inline-flex items-center gap-2 px-3 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
                   {busyAction === 'startPractice' && <Spinner />}
                   {busyAction === 'startPractice' ? 'Generating…' : 'New practice run'}
                 </button>
               )}
               {canFinal && (
-                <button disabled={busy} onClick={() => startRun('final')} className="inline-flex items-center gap-2 px-3 py-1 text-sm bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-60">
+                <button disabled={busy} onClick={() => requestStartRun('final')} className="inline-flex items-center gap-2 px-3 py-1 text-sm bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-60">
                   {busyAction === 'startFinal' && <Spinner />}
                   {busyAction === 'startFinal' ? 'Generating…' : 'Start final interview'}
                 </button>
@@ -453,13 +469,13 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
                   )}
                   <div className="flex flex-wrap gap-2">
                     {canPractice && (
-                      <button disabled={busy} onClick={() => startRun('practice')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
+                      <button disabled={busy} onClick={() => requestStartRun('practice')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
                         {busyAction === 'startPractice' && <Spinner />}
                         {busyAction === 'startPractice' ? 'Generating…' : 'Start practice interview'}
                       </button>
                     )}
                     {canFinal && (
-                      <button disabled={busy} onClick={() => startRun('final')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-60">
+                      <button disabled={busy} onClick={() => requestStartRun('final')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-60">
                         {busyAction === 'startFinal' && <Spinner />}
                         {busyAction === 'startFinal' ? 'Generating…' : 'Start final interview'}
                       </button>
@@ -659,7 +675,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
             run={run}
             setRun={setRun}
             persistRun={persistRun}
-            onStartRun={startRun}
+            onStartRun={requestStartRun}
             busyAction={busyAction}
             setActiveTab={selectTab}
             finalCompleted={finalCompleted}
@@ -669,6 +685,15 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
         <div className="flex-1 mt-4 min-h-0 overflow-auto">
           <div className="markdown-body px-4 pb-4">{renderTabContent()}</div>
         </div>
+      )}
+
+      {finalInstructions && (
+        <FinalInstructionsDialog
+          dialogRef={finalInstructionsDialogRef}
+          instructions={finalInstructions}
+          learningSession={learningSession}
+          onAcknowledge={() => startRun('final', { instructionsAcknowledgedAt: Date.now() })}
+        />
       )}
 
       <ConfirmDialog

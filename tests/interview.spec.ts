@@ -161,6 +161,36 @@ test('interview final assessment completion posts a non-autograded suggestion to
   expect(payload.feedback).toContain('Overall');
 });
 
+test('interview final with author instructions requires acknowledgment before starting', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: false, finalMode: true, finalInstructions: 'Complete the final **in one sitting**.' }));
+  installInterviewGemini(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+
+  // Starting the final shows the instructions instead of starting immediately.
+  await page.getByRole('button', { name: 'Start final interview' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Final interview instructions' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId('final-instructions-content')).toContainText('Complete the final in one sitting.');
+
+  // Cancel leaves without starting; the start button stays disabled until acknowledged.
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Complete assessment' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Start final interview' }).click();
+  await expect(dialog).toBeVisible();
+  const start = dialog.getByRole('button', { name: 'Start final interview' });
+  await expect(start).toBeDisabled();
+  await dialog.getByLabel('I have read and understand these instructions.').check();
+  await start.click();
+
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Complete assessment' })).toBeVisible();
+});
+
 test('interview practice completion does not sync to canvasgradebook', async ({ page }) => {
   const gradebookCalls: any[] = [];
 
