@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import ConfirmDialog from './hooks/confirmDialog.jsx';
 import UserSelectionDialog from './components/UserSelectionDialog.jsx';
 import Button from './components/ui/Button.jsx';
@@ -14,7 +14,7 @@ export default function Settings({ courseOps, user, course }) {
   const [showToken, setShowToken] = useState(false);
   const deleteDialogRef = useRef(null);
   const navigate = useNavigate();
-  const { showAlert } = useAlert();
+  const { showAlert, showConfirm } = useAlert();
   const [enrollmentCount, setEnrollmentCount] = useState(0);
   const [selectedEditors, setSelectedEditors] = useState([]);
   const [editorUsers, setEditorUsers] = useState([]);
@@ -25,6 +25,8 @@ export default function Settings({ courseOps, user, course }) {
   const [selectedLearners, setSelectedLearners] = useState([]);
   const [learnersDialogOpen, setLearnersDialogOpen] = useState(false);
   const [progressRepairing, setProgressRepairing] = useState(false);
+  // null when idle; { done, total, current } while topic descriptions are being summarized.
+  const [descriptionProgress, setDescriptionProgress] = useState(null);
   const ogSelectedEditorsRef = useRef([]);
   const ogSelectedMentorsRef = useRef([]);
   const ogSelectedLearnersRef = useRef([]);
@@ -439,6 +441,47 @@ export default function Settings({ courseOps, user, course }) {
       });
   };
 
+  const summarizeTopicDescriptions = async () => {
+    const confirmed = await showConfirm({
+      title: 'Summarize topic descriptions',
+      message: 'AI will read each topic and replace its description with a detailed one-paragraph summary (about 150–250 words) that gives AI tools context about the surrounding topics. This can take a minute for a large course.',
+      confirmButtonText: 'Summarize',
+    });
+    if (!confirmed) return;
+
+    setDescriptionProgress({ done: 0, total: 0, current: '' });
+    try {
+      const result = await courseOps.regenerateTopicDescriptions(course.id, {
+        onProgress: ({ done, total, current }) => setDescriptionProgress({ done, total, current }),
+      });
+      const parts = [`${result.updated} updated`];
+      if (result.unchanged) parts.push(`${result.unchanged} unchanged`);
+      if (result.skipped) parts.push(`${result.skipped} skipped`);
+      if (result.failed) parts.push(`${result.failed} failed`);
+      showAlert({
+        type: result.failed ? 'error' : undefined,
+        message: (
+          <div className="text-xs">
+            <div>
+              Topic descriptions for {course.title}: {parts.join(', ')}.
+            </div>
+          </div>
+        ),
+      });
+    } catch (error) {
+      showAlert({
+        type: 'error',
+        message: (
+          <div className="text-xs">
+            <div>Summarizing topic descriptions failed: {error?.message || 'Unknown error'}</div>
+          </div>
+        ),
+      });
+    } finally {
+      setDescriptionProgress(null);
+    }
+  };
+
   if (!user) {
     return null;
   }
@@ -596,15 +639,19 @@ export default function Settings({ courseOps, user, course }) {
           <>
             <div className="bg-gray-50 rounded-lg p-4 mb-1">
               <div>
-                <h2 className="text-lg font-semibold mb-3 text-gray-800">Repair</h2>
-                <div className="flex items-center justify-between gap-2">
-                  <Button type="button" variant="outline" onClick={reindexCourse} title="Rebuild the topic search index and repair the interaction manifests in course.json">
-                    Reindex course
+                <h2 className="text-lg font-semibold mb-2 text-gray-800">Repair</h2>
+                <div className="grid grid-cols-1 gap-1.5 @sm:grid-cols-3">
+                  <Button type="button" variant="outline" size="xs" onClick={reindexCourse} title="Rebuild the topic search index and repair the interaction manifests in course.json">
+                    Reindex search
                   </Button>
-                  <Button type="button" variant="outline" onClick={repairProgressCache} disabled={progressRepairing} title="Rebuild enrollment progress summaries from durable progress records">
-                    {progressRepairing ? 'Repairing progress…' : 'Repair progress cache'}
+                  <Button type="button" variant="outline" size="xs" onClick={repairProgressCache} disabled={progressRepairing} title="Rebuild enrollment progress summaries from durable progress records">
+                    {progressRepairing ? 'Repairing…' : 'Repair progress'}
+                  </Button>
+                  <Button type="button" variant="outline" size="xs" onClick={summarizeTopicDescriptions} disabled={Boolean(descriptionProgress)} title="Use AI to replace each topic's description with a one-paragraph summary of its content">
+                    {descriptionProgress ? 'Summarizing…' : 'Summarize topics'}
                   </Button>
                 </div>
+                {descriptionProgress && <SummarizeProgress {...descriptionProgress} />}
               </div>
             </div>
             <div className="bg-gray-50 rounded-lg p-4 mb-1">
@@ -711,6 +758,25 @@ export default function Settings({ courseOps, user, course }) {
       <UserSelectionDialog title="Manage editors" description="Add or remove editors. Changes are saved when you click Save changes." currentUsersLabel="Current editors" searchUsersLabel="Find users" selectedUserIds={selectedEditors} onSelectionChange={setSelectedEditors} searchUsers={(query) => courseOps.service.searchUsers(query, 25)} isOpen={editorsDialogOpen} onOpen={() => setEditorsDialogOpen(true)} onClose={() => setEditorsDialogOpen(false)} allowEmpty={false} isOriginalUser={isOriginalEditor} userCache={userCache.current} />
       <UserSelectionDialog title="Manage mentors" description="Add or remove mentors. Changes are saved when you click Save changes." currentUsersLabel="Current mentors" searchUsersLabel="Find users" selectedUserIds={selectedMentors} onSelectionChange={setSelectedMentors} searchUsers={(query) => courseOps.service.searchUsers(query, 25)} isOpen={mentorsDialogOpen} onOpen={() => setMentorsDialogOpen(true)} onClose={() => setMentorsDialogOpen(false)} allowEmpty={true} isOriginalUser={isOriginalMentor} userCache={userCache.current} />
       <UserSelectionDialog title="Manage learners" description="Enroll or remove learners for this course. Changes are saved when you click Save changes." currentUsersLabel="Enrolled learners" searchUsersLabel="Find users" selectedUserIds={selectedLearners} onSelectionChange={setSelectedLearners} searchUsers={(query) => courseOps.service.searchUsers(query, 25)} isOpen={learnersDialogOpen} onOpen={() => setLearnersDialogOpen(true)} onClose={() => setLearnersDialogOpen(false)} allowEmpty={true} isOriginalUser={isOriginalLearner} userCache={userCache.current} />
+    </div>
+  );
+}
+
+// Progress for Settings → Repair → Summarize topics: a spinner + count, a bar, and the topic being
+// summarized. Before the topic list is known the bar pulses (indeterminate).
+function SummarizeProgress({ done, total, current }) {
+  const known = total > 0;
+  const percent = known ? Math.round((done / total) * 100) : 0;
+  return (
+    <div role="status" aria-live="polite" className="mt-2">
+      <div className="flex items-center gap-1.5 text-xs text-gray-700">
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" aria-hidden="true" />
+        <span>{known ? `Summarizing ${done} of ${total} topics…` : 'Preparing topics…'}</span>
+      </div>
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="Topic summaries" aria-valuemin={0} aria-valuemax={known ? total : undefined} aria-valuenow={known ? done : undefined}>
+        <div className={`h-full rounded-full bg-blue-600 transition-[width] duration-300 ${known ? '' : 'w-full animate-pulse opacity-40'}`} style={known ? { width: `${Math.max(percent, 3)}%` } : undefined} />
+      </div>
+      {current && <div className="mt-1 truncate text-[11px] text-gray-500" title={current}>{current}</div>}
     </div>
   );
 }

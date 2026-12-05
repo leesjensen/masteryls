@@ -534,10 +534,12 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
   const insertAiSection = async () => {
     const subject = await subjectDialogRef.current.show({
       title: 'Generate section',
-      description: 'What would you like the section to be about?',
-      placeholder: 'subject',
+      description: 'What would you like the section to be about? Include as much context as you like.',
+      placeholder: 'e.g., explain how closures capture variables, with a short code example and a diagram',
       confirmButtonText: 'Generate',
       required: true,
+      multiline: true,
+      rows: 8,
     });
 
     if (subject) {

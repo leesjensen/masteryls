@@ -1,12 +1,13 @@
 import React from 'react';
 import ReactDOMServer from 'react-dom/server';
-import { makeSimpleAiRequest, aiTopicGenerator, aiExamGenerator, aiEssayInteractionFeedbackGenerator, aiChoiceInteractionFeedbackGenerator, aiWebPageFeedbackGenerator, aiUrlFeedbackGenerator, aiFileInteractionFeedbackGenerator, aiDraScenarioGenerator, aiDraStakeholderResponseGenerator, aiDraEvaluationGenerator, aiDraCoachGenerator, aiInterviewScenarioGenerator, aiInterviewSessionResponseGenerator, aiInterviewEvaluationGenerator, aiInterviewCoachGenerator, aiInterviewJobDescriptionGenerator, aiLearnerFeedbackGenerator } from '../ai/aiContentGenerator';
+import { makeSimpleAiRequest, aiTopicGenerator, aiExamGenerator, aiEssayInteractionFeedbackGenerator, aiChoiceInteractionFeedbackGenerator, aiWebPageFeedbackGenerator, aiUrlFeedbackGenerator, aiFileInteractionFeedbackGenerator, aiDraScenarioGenerator, aiDraStakeholderResponseGenerator, aiDraEvaluationGenerator, aiDraCoachGenerator, aiInterviewScenarioGenerator, aiInterviewSessionResponseGenerator, aiInterviewEvaluationGenerator, aiInterviewCoachGenerator, aiInterviewJobDescriptionGenerator, aiLearnerFeedbackGenerator, aiTopicDescriptionGenerator } from '../ai/aiContentGenerator';
 import Course from '../course';
 import MarkdownStatic from '../components/MarkdownStatic';
 import { generateId } from '../utils/utils';
 import { gitBlobSha } from '../utils/gitBlobSha.js';
 import { resolveSnapshotRawUrl, invalidateRawGitHubSnapshot, setRawGitHubSnapshot, replaceRawGitHubRef } from '../utils/githubRawSnapshot.js';
-import { buildPromptInteractionRequest, buildAiWebPageGenerationRequest, githubGradeContextFields, resolveAudienceLevel } from '../utils/aiContext.js';
+import { buildPromptInteractionRequest, buildAiWebPageGenerationRequest, githubGradeContextFields, resolveAudienceLevel, buildCourseAiContext } from '../utils/aiContext.js';
+import { isTopicSummarizable, summarizableTopicText, normalizeTopicDescription } from '../utils/topicDescription.js';
 import { extractInteractionMetas, isSubmittableInteractionType, normalizeInteractionIds, parseInteractionMeta } from '../utils/interactionMeta';
 import { calculateGraceDays, formatGraceDaysLine, parseScheduleMarkdown, remapScheduleToStartDate, scheduleDateStatus, serializeScheduleMarkdown } from '../utils/scheduleMarkdown';
 import { resolveLearnerSchedule } from '../utils/scheduleResolution';
@@ -403,6 +404,79 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
     }
 
     return { topicsIndexed: topics.length, manifestsFixed };
+  }
+
+  /**
+   * Replaces every summarizable topic's course.json description with an AI-generated one-paragraph
+   * summary of its content, committing course.json once at the end. Stub topics are skipped (their
+   * description is the prompt for generating their content), as are embeds/schedules/assessment
+   * definitions and topics with too little content. A topic whose fetch or generation fails keeps its
+   * existing description and is counted in `failed`.
+   * @param {string} courseId
+   * @param {{ onProgress?: (p: { done: number, total: number, current: string }) => void, concurrency?: number }} [options]
+   *   onProgress fires once up front (done 0, so the total is known immediately), as each topic starts
+   *   (`current` = its title), and as each finishes.
+   * @returns {Promise<{ updated: number, unchanged: number, skipped: number, failed: number, total: number }>}
+   */
+  async function regenerateTopicDescriptions(courseId, { onProgress, concurrency = 3 } = {}) {
+    const token = user.getSetting('gitHubToken', courseId);
+    if (!token) {
+      throw new Error('A GitHub token is required to update topic descriptions.');
+    }
+    const course = await getCourse(courseId);
+    if (!course) throw new Error('Course not found.');
+
+    const updatedCourse = Course.copy(course);
+    const candidates = course.allTopics.filter(isTopicSummarizable);
+    const result = { updated: 0, unchanged: 0, skipped: course.allTopics.length - candidates.length, failed: 0, total: candidates.length };
+    let done = 0;
+    let next = 0;
+    const report = (current = '') => onProgress?.({ done, total: candidates.length, current });
+    report();
+
+    async function summarize(topic) {
+      report(topic.title || '');
+      try {
+        const text = summarizableTopicText(await getTopic(topic));
+        if (!text) {
+          result.skipped += 1;
+          return;
+        }
+        const description = normalizeTopicDescription(await aiTopicDescriptionGenerator(text, buildCourseAiContext(course, topic)));
+        if (!description) {
+          result.failed += 1;
+          return;
+        }
+        const target = updatedCourse.topicFromId(topic.id);
+        if (!target || target.description === description) {
+          result.unchanged += 1;
+          return;
+        }
+        target.description = description;
+        result.updated += 1;
+      } catch {
+        result.failed += 1;
+      } finally {
+        done += 1;
+        report(done < candidates.length ? topic.title || '' : '');
+      }
+    }
+
+    // A small worker pool: faster than one-at-a-time without flooding the AI endpoint.
+    const workers = Array.from({ length: Math.max(1, Math.min(concurrency, candidates.length)) }, async () => {
+      while (next < candidates.length) {
+        await summarize(candidates[next++]);
+      }
+    });
+    await Promise.all(workers);
+
+    if (result.updated > 0) {
+      await _updateCourseStructure(token, updatedCourse, 'update(course) AI topic description summaries');
+      if (learningSession?.course?.id === courseId) {
+        setLearningSession({ ...learningSession, course: updatedCourse });
+      }
+    }
+    return result;
   }
 
   function cleanMarkdownForIndexing(md) {
@@ -3276,6 +3350,7 @@ ${topicDescription || 'overview content placeholder'}`;
     deleteOfflineCourse,
     searchCourse,
     reindexCourse,
+    regenerateTopicDescriptions,
     setCurrentCourse,
     getTemplateRepositories,
     createCourse,

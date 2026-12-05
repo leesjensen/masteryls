@@ -189,7 +189,7 @@ Each template inserts a `masteryls` interaction fence with starter JSON/body.
 #### AI group
 
 - **AI generated quiz**: creates a quiz fence and normalizes interaction IDs.
-- **AI generated section**: adds topic section markdown.
+- **AI generated section**: opens a multi-line prompt box describing the section you want, then adds the generated section markdown. Press Ctrl/Cmd+Enter or **Generate** to submit.
 - **AI prompt response**: opens a multi-line prompt box (so you can paste in plenty of context) and inserts the AI-generated prose/content. Press Ctrl/Cmd+Enter or **Generate** to submit.
 - **AI modify selected markdown**: rewrites only selected range.
 - **AI topic review**: spelling/grammar/content review.
@@ -587,9 +587,15 @@ Open: sidebar `Settings`.
    - Rebuilds topic search index from current course markdown.
    - Use after large content edits if search appears stale/incomplete.
 
-2. **Repair progress cache**
+2. **Repair progress**
    - Rebuilds enrollment progress summaries from durable progress records.
    - Use if displayed progress does not match the recorded learner activity.
+
+3. **Summarize topics**
+   - Uses AI to read each topic and replace its description with a detailed one-paragraph summary (about 150–250 words, pitched to the course's audience level), then commits `course.json` to GitHub once. The summary names the topic's key concepts, terms, and examples, what it assumes, and what it sets up, so AI tools that generate content for neighboring topics understand what this topic already covers.
+   - Asks for confirmation first, because existing descriptions are overwritten. While it runs, a progress bar below the buttons shows how many topics are done (for example *Summarizing 4 of 20 topics…*) and which topic is being summarized.
+   - Leaves unchanged: **stub** topics (their description is the prompt used to generate their content), **exam** topics (their description is shown to learners as the exam introduction), embedded/video topics, schedules, DRA and interview assessments, and topics with almost no content. A topic whose summary fails keeps its old description.
+   - Requires your GitHub token.
 
 ### People management
 

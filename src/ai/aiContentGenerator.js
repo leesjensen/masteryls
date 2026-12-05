@@ -1230,6 +1230,42 @@ Requirements:
 }
 
 /**
+ * Summarizes a topic's content as a one-paragraph plain-text description (used by the course
+ * Settings → Repair "Summarize topic descriptions" action to refresh course.json descriptions).
+ *
+ * @async
+ * @param {string} topicText - The topic prose (already cleaned with topicContentForAi).
+ * @param {object} context - Course context from buildCourseAiContext (course, audience, module, topic title).
+ * @returns {Promise<string>} The raw summary text (normalize with normalizeTopicDescription).
+ */
+export async function aiTopicDescriptionGenerator(topicText, context = {}) {
+  const prompt = `You are an expert educational content editor.
+Write a detailed one-paragraph summary of a course topic. It is stored as the topic's description and its main purpose is to give other AI tools enough context about this topic to generate content for neighboring topics that builds on it consistently, without repeating or contradicting it.
+
+${formatCourseContext({ ...context, topicDescription: '' })}
+
+Topic content:
+[START OF TOPIC CONTENT]
+${clampTail(topicText, MAX_TOPIC_CONTEXT_CHARS)}
+[END OF TOPIC CONTENT]
+
+Requirements:
+- Return a single paragraph of plain text: no headings, lists, markdown formatting, quotes, or labels
+- Use roughly 150 to 250 words
+- Name the key concepts, terms, techniques, and tools the topic teaches, in the order it teaches them
+- Mention the main examples, analogies, or scenarios it uses, so later content can refer back to them
+- Note what the topic assumes the learner already knows, and what it sets up or leaves for later
+- State what a learner will understand or be able to do after studying it
+- Be specific and information-dense; avoid generic filler such as "this topic is important"
+- Write for the audience level (${context?.audienceLevel || DEFAULT_AUDIENCE_LEVEL})
+- Base the summary only on the topic content; do not invent material it does not cover
+- Do not start with "This topic" every time; vary the opening naturally
+`;
+
+  return makeSimpleAiRequest(prompt);
+}
+
+/**
  * Generates an image from a text prompt.
  *
  * @async

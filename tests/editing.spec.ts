@@ -581,8 +581,67 @@ test('settings can repair course progress cache', async ({ page }) => {
   await page.locator('.absolute.left-0\\.5').click();
   await page.getByText('Settings').click();
 
-  await page.getByRole('button', { name: 'Repair progress cache' }).click();
+  await page.getByRole('button', { name: 'Repair progress' }).click();
   await expect(page.getByText(/Repaired progress cache for Rocket Science:/)).toBeVisible();
+});
+
+test('settings summarizes topic descriptions with AI and commits course.json once', async ({ page }) => {
+  await initBasicCourse({ page, topicMarkdown: '# Topic\n\nClosures let a function remember the variables that were in scope when it was created.\n' });
+  await navigateToCourse(page);
+
+  let aiCalls = 0;
+  // Hold the AI responses until the progress indicator has been checked.
+  let releaseAi: () => void = () => {};
+  const aiReleased = new Promise<void>((resolve) => (releaseAi = resolve));
+  await page.context().route(/.*supabase.co\/functions\/v1\/gemini(\?.+)?/, async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+      return;
+    }
+    aiCalls += 1;
+    await aiReleased;
+    await route.fulfill({ json: { candidates: [{ content: { parts: [{ text: '"Learners explore **closures** and how functions capture scope."' }], role: 'model' }, finishReason: 'STOP', index: 0 }] } });
+  });
+
+  const courseJsonPuts: any[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && /contents\/course\.json/.test(request.url())) {
+      courseJsonPuts.push(JSON.parse(Buffer.from(request.postDataJSON().content, 'base64').toString('utf8')));
+    }
+  });
+
+  await page.locator('.absolute.left-0\\.5').click();
+  await page.getByText('Settings').click();
+
+  await page.getByRole('button', { name: 'Summarize topics' }).click();
+  // Confirm-guarded: canceling does nothing.
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  expect(aiCalls).toBe(0);
+
+  await page.getByRole('button', { name: 'Summarize topics' }).click();
+  await page.getByRole('button', { name: 'Summarize', exact: true }).click();
+
+  // While running: the button is disabled and a status shows the count, a progress bar, and the current topic.
+  await expect(page.getByRole('button', { name: 'Summarizing…' })).toBeDisabled();
+  const status = page.getByRole('status').filter({ hasText: /Summarizing \d+ of \d+ topics/ });
+  await expect(status).toContainText('Summarizing 0 of');
+  await expect(status.getByRole('progressbar', { name: 'Topic summaries' })).toBeVisible();
+  // Up to three topics run at once; the label names the most recently started one.
+  await expect(status).toContainText(/topic \d/);
+
+  releaseAi();
+  await expect(page.getByText(/Topic descriptions for Rocket Science: \d+ updated/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Summarize topics' })).toBeEnabled();
+  await expect(status).toHaveCount(0);
+
+  expect(courseJsonPuts).toHaveLength(1);
+  const topics = courseJsonPuts[0].modules.flatMap((module: any) => module.topics);
+  const topic1 = topics.find((topic: any) => topic.title === 'topic 1');
+  expect(topic1.description).toBe('Learners explore closures and how functions capture scope.');
+  // Embedded topics are not summarized.
+  const embedded = topics.find((topic: any) => topic.type === 'embedded');
+  expect(embedded.description || '').not.toContain('Learners explore');
+  expect(aiCalls).toBeGreaterThan(0);
 });
 
 test('settings editor management requires at least one editor', async ({ page }) => {
@@ -888,6 +947,61 @@ test('editor AI prompt response accepts a multi-line prompt and inserts the resp
   expect(promptPayload).toContain('START OF TOPIC CONTENT');
   expect(promptPayload).toContain('START OF TOPIC OUTLINE');
   expect(promptPayload).toContain('inserted at the editor');
+});
+
+test('editor AI generated section accepts a multi-line prompt and inserts the section', async ({ page }) => {
+  await initAndOpenBasicCourse({ page });
+
+  let promptPayload = '';
+  await page.context().route(/.*supabase.co\/functions\/v1\/gemini(\?.+)?/, async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+      return;
+    }
+
+    if (route.request().method() === 'POST') {
+      promptPayload = route.request().postData() || '';
+      await route.fulfill({
+        json: {
+          candidates: [{ content: { parts: [{ text: '## Generated section heading\n\nGenerated section body.' }], role: 'model' }, finishReason: 'STOP', index: 0 }],
+          modelVersion: 'gemini-2.5-flash',
+          responseId: 'ai-section-test-response',
+        },
+      });
+      return;
+    }
+
+    await route.fallback();
+  });
+
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.getByRole('code')).toContainText('markdown!');
+
+  await page.getByTitle('AI generated section').click();
+  await expect(page.getByRole('heading', { name: 'Generate section' })).toBeVisible();
+
+  // The subject is a multi-line textarea: Enter adds a line instead of submitting.
+  const promptBox = page.locator('dialog[open] textarea');
+  await expect(promptBox).toBeVisible();
+  await promptBox.pressSequentially('section about closures');
+  await promptBox.press('Enter');
+  await promptBox.pressSequentially('include a short code example');
+  await expect(page.getByRole('heading', { name: 'Generate section' })).toBeVisible();
+  await expect(promptBox).toHaveValue('section about closures\ninclude a short code example');
+
+  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+
+  const getUpdatedMarkdown = async () =>
+    page.evaluate(() => {
+      const monaco = (window as any).monaco;
+      const models = monaco?.editor?.getModels?.() || [];
+      const matchingModel = models.find((model: any) => String(model.getValue()).includes('Generated section heading'));
+      return matchingModel ? String(matchingModel.getValue()) : '';
+    });
+
+  await expect.poll(getUpdatedMarkdown).toContain('Generated section body.');
+  expect(promptPayload).toContain('section about closures');
+  expect(promptPayload).toContain('include a short code example');
 });
 
 test('editor can modify selected markdown with AI', async ({ page }) => {
