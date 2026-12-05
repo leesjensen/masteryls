@@ -566,10 +566,12 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
   const insertPromptContent = async () => {
     const subject = await subjectDialogRef.current.show({
       title: 'Generate content',
-      description: 'What would you like to generate?',
-      placeholder: 'generation prompt',
+      description: 'What would you like to generate? Include as much context as you like.',
+      placeholder: 'e.g., write a short section explaining closures with a worked example, aimed at beginners',
       confirmButtonText: 'Generate',
       required: true,
+      multiline: true,
+      rows: 8,
     });
 
     if (subject) {

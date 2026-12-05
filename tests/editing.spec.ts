@@ -799,6 +799,67 @@ test('editor can insert likert interaction markdown', async ({ page }) => {
   expect(insertedMarkdown).toContain('| qid | item |');
 });
 
+test('editor AI prompt response accepts a multi-line prompt and inserts the response', async ({ page }) => {
+  await initAndOpenBasicCourse({ page });
+
+  let promptPayload = '';
+  await page.context().route(/.*supabase.co\/functions\/v1\/gemini(\?.+)?/, async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+      return;
+    }
+
+    if (route.request().method() === 'POST') {
+      promptPayload = route.request().postData() || '';
+      await route.fulfill({
+        json: {
+          candidates: [
+            {
+              content: { parts: [{ text: 'Generated prompt response content' }], role: 'model' },
+              finishReason: 'STOP',
+              index: 0,
+            },
+          ],
+          modelVersion: 'gemini-2.5-flash',
+          responseId: 'ai-prompt-response-test-response',
+        },
+      });
+      return;
+    }
+
+    await route.fallback();
+  });
+
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.getByRole('code')).toContainText('markdown!');
+
+  await page.getByTitle('AI prompt response').click();
+  await expect(page.getByRole('heading', { name: 'Generate content' })).toBeVisible();
+
+  // The prompt is a multi-line textarea: Enter adds a line instead of submitting.
+  const promptBox = page.locator('dialog[open] textarea');
+  await expect(promptBox).toBeVisible();
+  await promptBox.pressSequentially('first line of context');
+  await promptBox.press('Enter');
+  await promptBox.pressSequentially('second line of context');
+  await expect(page.getByRole('heading', { name: 'Generate content' })).toBeVisible();
+  await expect(promptBox).toHaveValue('first line of context\nsecond line of context');
+
+  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+
+  const getUpdatedMarkdown = async () =>
+    page.evaluate(() => {
+      const monaco = (window as any).monaco;
+      const models = monaco?.editor?.getModels?.() || [];
+      const matchingModel = models.find((model: any) => String(model.getValue()).includes('Generated prompt response content'));
+      return matchingModel ? String(matchingModel.getValue()) : '';
+    });
+
+  await expect.poll(getUpdatedMarkdown).toContain('Generated prompt response content');
+  expect(promptPayload).toContain('first line of context');
+  expect(promptPayload).toContain('second line of context');
+});
+
 test('editor can modify selected markdown with AI', async ({ page }) => {
   await initAndOpenBasicCourse({ page });
 

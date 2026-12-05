@@ -190,7 +190,7 @@ Each template inserts a `masteryls` interaction fence with starter JSON/body.
 
 - **AI generated quiz**: creates a quiz fence and normalizes interaction IDs.
 - **AI generated section**: adds topic section markdown.
-- **AI prompt response**: inserts AI-generated prose/content.
+- **AI prompt response**: opens a multi-line prompt box (so you can paste in plenty of context) and inserts the AI-generated prose/content. Press Ctrl/Cmd+Enter or **Generate** to submit.
 - **AI modify selected markdown**: rewrites only selected range.
 - **AI topic review**: spelling/grammar/content review.
 - **AI generated image**: generates image asset and inserts markdown.
