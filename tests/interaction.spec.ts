@@ -369,6 +369,8 @@ Simple **prompt** question
 
   await page.getByText('topic 1').click();
 
+  const geminiRequest = page.waitForRequest((request) => /functions\/v1\/gemini/.test(request.url()) && request.method() === 'POST');
+
   await expect(page.getByText('Prompt', { exact: true })).toBeVisible();
   await expect(page.getByText('Simple prompt question')).toBeVisible();
 
@@ -377,6 +379,13 @@ Simple **prompt** question
 
   await page.getByRole('button', { name: 'Submit' }).click();
   await expect(page.locator('pre')).toContainText('Fantastic job on this question!');
+
+  // The AI sees the author's activity instructions and course context, not just the learner's prompt.
+  const payload = (await geminiRequest).postData() || '';
+  expect(payload).toContain('START OF ACTIVITY INSTRUCTIONS');
+  expect(payload).toContain('Simple prompt question');
+  expect(payload).toContain('Audience level: University student');
+  expect(payload).toContain('example prompt');
 });
 
 test('interaction ai web page stores generated html submission', async ({ page }) => {
@@ -1244,6 +1253,42 @@ Help the learner understand testing.
 
   await submitSession.click();
   await expect(page.getByText('Session submitted')).toBeVisible();
+});
+
+test('interaction teaching sends the surrounding topic content and course context to the AI student', async ({ page }) => {
+  const interactionMarkdown = `
+# Teaching
+
+Unit tests verify one small behavior in isolation.
+
+\`\`\`masteryls
+{"id":"a1b2c3d4-e5f6-7890-1234-567890123474", "title":"Teach me testing", "type":"teaching" }
+Why should I write unit tests?
+\`\`\`
+`;
+
+  let geminiBody: any = null;
+  await page.route(/.*supabase.co\/functions\/v1\/gemini(\?.+)?/, async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+      return;
+    }
+    geminiBody = route.request().postDataJSON();
+    await route.fulfill({ json: { candidates: [{ content: { parts: [{ text: 'Good point.\n\nUnderstanding Score: 70%' }], role: 'model' }, finishReason: 'STOP', index: 0 }] } });
+  });
+  await initBasicCourse({ page, topicMarkdown: interactionMarkdown });
+  await navigateToCourse(page);
+  await page.getByText('topic 1').click();
+
+  await page.getByPlaceholder('As a teacher, respond to the learner ...').fill('They catch regressions early.');
+  await page.getByRole('button', { name: 'Respond' }).click();
+  await expect(page.getByRole('img', { name: /70% score/i })).toBeVisible();
+
+  const instructions = JSON.stringify(geminiBody);
+  expect(instructions).toContain('Teaching activity: Teach me testing');
+  expect(instructions).toContain('Unit tests verify one small behavior in isolation.');
+  expect(instructions).toContain('Audience level: University student');
+  expect(instructions).not.toMatch(/CONTENT: \\n/);
 });
 
 test('interaction teaching shows ai error message', async ({ page }) => {

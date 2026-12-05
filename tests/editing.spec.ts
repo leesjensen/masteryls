@@ -532,6 +532,31 @@ test('settings editing', async ({ page }) => {
   await expect(page.getByText('Settings saved')).toBeVisible();
 });
 
+test('settings audience level defaults to University student and is saved to the course settings', async ({ page }) => {
+  await initAndOpenBasicCourse({ page });
+
+  const catalogWrites: any[] = [];
+  page.on('request', (request) => {
+    if (/rest\/v1\/catalog/.test(request.url()) && ['POST', 'PATCH', 'PUT'].includes(request.method())) {
+      catalogWrites.push(request.postDataJSON());
+    }
+  });
+
+  await page.locator('.absolute.left-0\\.5').click();
+  await page.getByText('Settings').click();
+
+  const audienceInput = page.getByRole('combobox', { name: 'Audience level' });
+  await expect(audienceInput).toHaveValue('University student');
+
+  await audienceInput.fill('High school student');
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+
+  await expect.poll(() => catalogWrites.length).toBeGreaterThan(0);
+  const saved = [catalogWrites.at(-1)].flat()[0];
+  expect(saved.settings.audienceLevel).toBe('High school student');
+});
+
 test('settings repair and state changes', async ({ page }) => {
   await initAndOpenBasicCourse({ page });
 
@@ -858,6 +883,11 @@ test('editor AI prompt response accepts a multi-line prompt and inserts the resp
   await expect.poll(getUpdatedMarkdown).toContain('Generated prompt response content');
   expect(promptPayload).toContain('first line of context');
   expect(promptPayload).toContain('second line of context');
+  // The editor sends the topic content, outline, audience level, and insertion point as context.
+  expect(promptPayload).toContain('Audience level: University student');
+  expect(promptPayload).toContain('START OF TOPIC CONTENT');
+  expect(promptPayload).toContain('START OF TOPIC OUTLINE');
+  expect(promptPayload).toContain('inserted at the editor');
 });
 
 test('editor can modify selected markdown with AI', async ({ page }) => {

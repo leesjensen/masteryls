@@ -6,7 +6,7 @@ import { updateInteractionProgress, useInteractionProgressStore } from './intera
 import { InteractionSubmitRow } from './InteractionEvaluationStatus.jsx';
 import ScoreStars from './scoreStars';
 
-export default function TeachingInteraction({ id, topicTitle, body, submitLabel }) {
+export default function TeachingInteraction({ id, activityTitle, body, submitLabel, getTopicMarkdown = null, getAiContext = null }) {
   const progress = useInteractionProgressStore(id) || {};
   const initialQuestion = progress.messages || (body ? [{ type: 'model', content: body, timestamp: Date.now() }] : []);
   const [messages, setMessages] = useState(initialQuestion);
@@ -62,7 +62,10 @@ export default function TeachingInteraction({ id, topicTitle, body, submitLabel 
 
     let message;
     try {
-      const aiResponse = await aiTeachingResponseGenerator(topicTitle, '', nextMessages);
+      // The AI student judges the explanation against the surrounding topic content, so it needs
+      // the topic markdown and course context (previously it received neither).
+      const [topicMarkdown, context] = await Promise.all([getTopicMarkdown ? getTopicMarkdown() : '', getAiContext ? getAiContext() : null]);
+      const aiResponse = await aiTeachingResponseGenerator(activityTitle, topicMarkdown, nextMessages, context);
       message = { type: 'model', content: aiResponse, timestamp: Date.now() };
     } catch (error) {
       message = {

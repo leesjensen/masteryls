@@ -5,6 +5,7 @@ import { aiQuizGenerator, aiSectionGenerator, aiGeneralPromptResponse, aiSelecte
 import { IMAGE_STYLE_OPTIONS, IMAGE_STYLE_VISUAL } from '../../utils/imagePrompt.js';
 import { normalizeInteractionIds } from '../../utils/interactionMeta';
 import InputDialog from '../../hooks/inputDialog';
+import { buildEditorAiContext } from '../../utils/aiContext.js';
 import TopicLinkDialog from './topicLinkDialog';
 import ImageInsertDialog from './imageInsertDialog';
 import { createTopicLinkMarkdown } from './topicLinkUtils';
@@ -519,6 +520,17 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
     }
   };
 
+  // Course, topic markdown, outline, existing interactions, and the text around the cursor - so the
+  // insert tools write content that fits where it lands instead of from the topic title alone.
+  const editorAiContext = () => {
+    const editor = editorRef.current;
+    const model = editor?.getModel?.();
+    const markdown = model?.getValue?.() ?? String(content || '');
+    const position = editor?.getPosition?.();
+    const cursorOffset = position && model?.getOffsetAt ? model.getOffsetAt(position) : markdown.length;
+    return buildEditorAiContext({ course, topic: currentTopic, markdown, cursorOffset });
+  };
+
   const insertAiSection = async () => {
     const subject = await subjectDialogRef.current.show({
       title: 'Generate section',
@@ -532,7 +544,7 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
       try {
         setGeneratingContent(true);
         const topic = currentTopic.description || currentTopic.title;
-        const response = '\n' + (await aiSectionGenerator(topic, subject)) + '\n';
+        const response = '\n' + (await aiSectionGenerator(topic, subject, editorAiContext())) + '\n';
         insertText(response);
       } finally {
         setGeneratingContent(false);
@@ -553,7 +565,7 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
       try {
         setGeneratingContent(true);
         const topic = currentTopic.description || currentTopic.title;
-        const rawResponse = await aiQuizGenerator(topic, subject);
+        const rawResponse = await aiQuizGenerator(topic, subject, editorAiContext());
         const fencedResponse = ensureMasterylsFence(rawResponse);
         const withId = normalizeInteractionIds(fencedResponse);
         insertText(`\n${withId}\n`);
@@ -578,7 +590,7 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
       try {
         setGeneratingContent(true);
         const topic = currentTopic.description || currentTopic.title;
-        const response = '\n' + (await aiGeneralPromptResponse(topic, subject)) + '\n';
+        const response = '\n' + (await aiGeneralPromptResponse(topic, subject, editorAiContext())) + '\n';
         insertText(response);
       } finally {
         setGeneratingContent(false);

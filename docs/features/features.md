@@ -54,7 +54,7 @@ Attendance is optional per section. Instructors enable it in Terms & Sections, o
 
 ## AI support
 
-Depending on course settings and the interaction type, Gemini-powered features can help editors generate or revise course material, help learners discuss a topic, and provide feedback on submissions. Instructors can review learner work and may override or supplement AI feedback. AI features require a configured backend key and should be treated as assistance, with course staff responsible for the instructional decisions.
+Depending on course settings and the interaction type, Gemini-powered features can help editors generate or revise course material, help learners discuss a topic, and provide feedback on submissions. Instructors can review learner work and may override or supplement AI feedback. AI requests include the relevant course context — the course description, the course's **audience level** (set in course Settings, default "University student"), and the topic content around the activity — and grading of a resubmission also sees the learner's previous score and feedback, so feedback can note what improved. AI features require a configured backend key and should be treated as assistance, with course staff responsible for the instructional decisions.
 
 ![Discussion](discuss.jpg)
 

@@ -1673,7 +1673,7 @@ class Service {
     return data;
   }
 
-  async makeGithubGradeRequest(params: { url: string; title?: string; body?: string; gradingCriteria: string }) {
+  async makeGithubGradeRequest(params: { url: string; title?: string; body?: string; gradingCriteria: string; courseTitle?: string; audienceLevel?: string; topicTitle?: string; topicInstruction?: string; previousScore?: number; previousFeedback?: string }) {
     const { data, error } = await this.invokeEdge('githubgrade', {
       body: params,
     });

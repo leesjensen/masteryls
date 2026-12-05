@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGithubGradeHandler, MAX_FILE_BYTES, MAX_TOTAL_BYTES } from './handler.js';
+import { createGithubGradeHandler, MAX_FILE_BYTES, MAX_TOTAL_BYTES, buildGeminiPrompt, readGradeContext } from './handler.js';
 
 function createMockSupabase({ user }) {
   return {
@@ -241,4 +241,49 @@ test('githubgrade falls back to zero when AI response is unparseable', async () 
   assert.equal(body.ok, true);
   assert.equal(body.percentCorrect, 0);
   assert.match(body.feedback, /Could not parse/i);
+});
+
+test('githubgrade includes optional course/topic/previous-attempt context in the Gemini prompt', async () => {
+  const tree = [{ type: 'blob', path: 'README.md', size: 50 }];
+  const { fetchFn, calls } = makeFetchRouter([
+    [/api\.github\.com\/repos\/u\/r$/, jsonResponse({ default_branch: 'main' })],
+    [/api\.github\.com\/repos\/u\/r\/git\/trees\/main/, jsonResponse({ tree })],
+    [/raw\.githubusercontent\.com\/.+/, textResponse('# Project')],
+    [/generativelanguage\.googleapis\.com/, jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify({ percentCorrect: 90, feedback: 'ok' }) }] } }] })],
+  ]);
+  const handler = createGithubGradeHandler({
+    createSupabaseClientFromAuthHeader: () => createMockSupabase({ user: { id: 'u1' } }),
+    getEnv: defaultEnv,
+    fetchFn,
+  });
+
+  const response = await handler(
+    makeRequest({
+      url: 'https://github.com/u/r',
+      gradingCriteria: 'Has README',
+      courseTitle: 'CS 260',
+      audienceLevel: 'High school student',
+      topicTitle: 'Startup deliverable',
+      topicInstruction: 'Deliverables must include a README with setup steps.',
+      previousScore: 40,
+      previousFeedback: 'Add setup steps to the README.',
+    })
+  );
+  assert.equal((await response.json()).ok, true);
+
+  const geminiCall = calls.find((c) => /generativelanguage/.test(c.url));
+  const prompt = JSON.parse(geminiCall.init.body).contents[0].parts[0].text;
+  assert.match(prompt, /Course: CS 260/);
+  assert.match(prompt, /Audience level: High school student/);
+  assert.match(prompt, /Topic: Startup deliverable/);
+  assert.match(prompt, /\[START OF TOPIC INSTRUCTION\]\nDeliverables must include a README/);
+  assert.match(prompt, /Previous score: 40%/);
+  assert.match(prompt, /Add setup steps to the README\./);
+  assert.match(prompt, /This is a resubmission/);
+});
+
+test('githubgrade prompt omits the context section when no context is sent', () => {
+  const prompt = buildGeminiPrompt({ title: 't', body: 'b', gradingCriteria: 'c', owner: 'u', repo: 'r', branch: 'main', files: [], filesSkipped: 0, context: readGradeContext({}) });
+  assert.doesNotMatch(prompt, /Audience level|TOPIC INSTRUCTION|Previous score|resubmission/);
+  assert.equal(readGradeContext({ previousScore: -1 }).previousScore, null);
 });

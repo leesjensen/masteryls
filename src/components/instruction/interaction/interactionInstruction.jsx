@@ -17,6 +17,7 @@ import { updateInteractionProgress, getInteractionProgress, useInteractionProgre
 import { formatFileSize } from '../../../utils/utils';
 import { isSubmittableInteractionType, parseInteractionMeta, getInteractionPrecedingContent } from '../../../utils/interactionMeta';
 import { validateSubmittedUrl } from '../../../utils/urlValidation';
+import { buildInteractionAiContext } from '../../../utils/aiContext.js';
 import { resolveInteractionHref } from './interactionHrefResolver';
 import { InteractionLinkResolverContext } from './interactionLinkResolver.jsx';
 import useOnlineStatus from '../../../hooks/useOnlineStatus.js';
@@ -122,6 +123,30 @@ export default function InteractionInstruction({ courseOps, learningSession, use
     return fallback;
   }
 
+  // The topic markdown source. `content` is set only in preview; in normal viewing it is null, so
+  // read the (cached) topic markdown.
+  async function loadTopicMarkdown() {
+    if (content) return content;
+    try {
+      return (await courseOps.getTopic(learningSession.topic)) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  // AI context for an interaction: course + audience level, the topic, the topic instruction that
+  // precedes the interaction, and the learner's previous attempt. Must be built BEFORE the new
+  // attempt is written to the progress store, so "previous" really is the prior attempt.
+  async function interactionAiContext(id, topicMarkdown = null) {
+    const markdown = topicMarkdown ?? (await loadTopicMarkdown());
+    return buildInteractionAiContext({
+      course: learningSession?.course,
+      topic: learningSession?.topic,
+      precedingContent: getInteractionPrecedingContent(markdown, id),
+      previousProgress: getInteractionProgress(id),
+    });
+  }
+
   /**
    * injectInteraction responds to a Markdown processor request to render an interaction.
    * @param {string} interactionContent - The raw interaction markdown content
@@ -163,7 +188,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
     } else if (meta.type === 'github-submission') {
       return <GithubInteraction id={meta.id} body={interactionBody} />;
     } else if (meta.type === 'teaching') {
-      return <TeachingInteraction id={meta.id} topicTitle={meta.title} body={interactionBody} />;
+      return <TeachingInteraction id={meta.id} activityTitle={meta.title} body={interactionBody} getTopicMarkdown={loadTopicMarkdown} getAiContext={() => interactionAiContext(meta.id)} />;
     } else if (meta.type === 'prompt') {
       return <PromptInteraction id={meta.id} body={interactionBody} />;
     } else if (meta.type === 'web-page') {
@@ -208,10 +233,12 @@ export default function InteractionInstruction({ courseOps, learningSession, use
         const interactionElement = interactionRoot.querySelector(`textarea[name="interaction-${id}"]`);
         if (interactionElement && interactionElement.value) {
           const prompt = interactionElement.value;
+          const currentHtml = getInteractionProgress(id)?.html || '';
           updateInteractionProgress(id, { ...(getInteractionProgress(id) || {}), type, prompt, generationState: 'loading', generationFeedback: 'Generating HTML from your prompt…' });
 
           try {
-            const html = normalizeGeneratedHtml(await courseOps.getAiWebPageResponse({ prompt }));
+            const context = await interactionAiContext(id);
+            const html = normalizeGeneratedHtml(await courseOps.getAiWebPageResponse({ prompt, directions: body || '', gradingCriteria, currentHtml, context }));
             updateInteractionProgress(id, { ...(getInteractionProgress(id) || {}), type, prompt, html, generationState: 'success', generationFeedback: 'HTML generated. Review and edit before submitting.' });
           } catch {
             updateInteractionProgress(id, { ...(getInteractionProgress(id) || {}), type, prompt, generationState: 'error', generationFeedback: 'Unable to generate HTML right now. Please try again.' });
@@ -290,11 +317,11 @@ export default function InteractionInstruction({ courseOps, learningSession, use
           const interactionElement = interactionRoot.querySelector('textarea');
           if (interactionElement && interactionElement.value && interactionElement.validity.valid) {
             // The essay "question context" is the topic content preceding this interaction, taken from
-            // the topic markdown source (robust, unlike walking the rendered DOM). `content` is set only
-            // in preview; in normal viewing it is null, so read the (cached) topic markdown.
-            const topicMarkdown = content || (await courseOps.getTopic(learningSession.topic));
+            // the topic markdown source (robust, unlike walking the rendered DOM).
+            const topicMarkdown = await loadTopicMarkdown();
             const precedingContent = getInteractionPrecedingContent(topicMarkdown, id);
-            const percentCorrect = await onEssayInteraction({ id, title, type, body, gradingCriteria, precedingContent, essay: interactionElement.value, syncGrade, autoGrade });
+            const context = await interactionAiContext(id, topicMarkdown);
+            const percentCorrect = await onEssayInteraction({ id, title, type, body, gradingCriteria, precedingContent, essay: interactionElement.value, syncGrade, autoGrade, context });
             displayGrade(interactionRoot, percentCorrect);
           }
         } else if (type === 'file-submission') {
@@ -426,7 +453,8 @@ export default function InteractionInstruction({ courseOps, learningSession, use
           correctAnswers: correct.map((i) => choices[i]),
           percentCorrect: percentCorrect,
         };
-        feedback = await courseOps.getChoiceInteractionFeedback(data);
+        const context = await interactionAiContext(id);
+        feedback = await courseOps.getChoiceInteractionFeedback(data, context);
       } catch {
         feedback = `${percentCorrect === 100 ? 'Great job! You got it all correct.' : `Good effort. Review the material see where you went wrong.`}`;
       }
@@ -437,7 +465,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
     return true;
   }
 
-  async function onEssayInteraction({ id, title, type, body, gradingCriteria = '', precedingContent, essay, syncGrade = false, autoGrade = false }) {
+  async function onEssayInteraction({ id, title, type, body, gradingCriteria = '', precedingContent, essay, syncGrade = false, autoGrade = false, context = null }) {
     if (!essay) return false;
     const normalizedCriteria = String(gradingCriteria || '').trim();
     const data = {
@@ -448,7 +476,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
       essay,
       gradingCriteria: normalizedCriteria,
     };
-    const { feedback, percentCorrect } = await courseOps.getEssayInteractionFeedback(data);
+    const { feedback, percentCorrect } = await courseOps.getEssayInteractionFeedback(data, context);
     const details = { type, essay, percentCorrect, feedback, gradingCriteria: normalizedCriteria || undefined, syncGrade, autoGrade };
     updateInteractionProgress(id, details);
     await courseOps.addProgress(null, id, 'quizSubmit', 0, details);
@@ -457,7 +485,8 @@ export default function InteractionInstruction({ courseOps, learningSession, use
 
   async function onPromptInteraction({ id, type, body, prompt, syncGrade = false, autoGrade = false }) {
     if (!prompt) return false;
-    const feedback = await courseOps.getPromptResponse(prompt);
+    const context = await interactionAiContext(id);
+    const feedback = await courseOps.getPromptResponse({ prompt, question: body || '', context });
     const details = { type, prompt, feedback, syncGrade, autoGrade };
     updateInteractionProgress(id, details);
     await courseOps.addProgress(null, id, 'quizSubmit', 0, details);
@@ -481,7 +510,8 @@ export default function InteractionInstruction({ courseOps, learningSession, use
 
     if (shouldGradeWithAi) {
       try {
-        const result = await courseOps.getAiWebPageFeedback({ instructions: normalizedCriteria, directions: body, prompt, html });
+        const context = await interactionAiContext(id);
+        const result = await courseOps.getAiWebPageFeedback({ instructions: normalizedCriteria, directions: body, prompt, html }, context);
         feedback = result.feedback;
         percentCorrect = result.percentCorrect ?? 100;
       } catch {
@@ -503,6 +533,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
     if (files.length === 0) return 0;
 
     const filesArray = Array.from(files);
+    const context = await interactionAiContext(id);
 
     try {
       await courseOps.clearSubmissionFolder({ interactionId: id });
@@ -560,7 +591,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
           base64: await readFileAsBase64(file),
         })),
       );
-      const result = await courseOps.getFileInteractionFeedback({ title, type, body, files: filesForGrading }, normalizedCriteria);
+      const result = await courseOps.getFileInteractionFeedback({ title, type, body, files: filesForGrading }, normalizedCriteria, context);
       aiFeedback = result?.feedback || '';
       const parsedPercent = Number(result?.percentCorrect);
       if (Number.isFinite(parsedPercent)) {
@@ -612,7 +643,8 @@ export default function InteractionInstruction({ courseOps, learningSession, use
 
     if (normalizedCriteria) {
       try {
-        const result = await courseOps.getCriteriaTargetFeedback({ title, type, body, learnerUrl: url }, normalizedCriteria, normalizedUrlPrompt);
+        const context = await interactionAiContext(id);
+        const result = await courseOps.getCriteriaTargetFeedback({ title, type, body, learnerUrl: url }, normalizedCriteria, normalizedUrlPrompt, context);
         const percentCorrect = Number(result?.percentCorrect ?? 0);
         const feedback = result?.feedback || 'Submission received.';
         const details = {
@@ -681,7 +713,8 @@ export default function InteractionInstruction({ courseOps, learningSession, use
     }
 
     try {
-      const result = await courseOps.getGithubInteractionFeedback({ title, type, body, url }, normalizedCriteria);
+      const context = await interactionAiContext(id);
+      const result = await courseOps.getGithubInteractionFeedback({ title, type, body, url }, normalizedCriteria, context);
       const percentCorrect = Number(result?.percentCorrect ?? 0);
       const feedback = result?.feedback || 'Submission received.';
       const details = {

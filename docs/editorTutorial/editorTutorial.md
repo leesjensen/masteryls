@@ -195,6 +195,8 @@ Each template inserts a `masteryls` interaction fence with starter JSON/body.
 - **AI topic review**: spelling/grammar/content review.
 - **AI generated image**: generates image asset and inserts markdown.
 
+The quiz, section, and prompt-response tools send the AI more than your request: the course title and description, the course's **audience level** (see Settings), the module, the current topic's content and heading outline, the interactions already in the topic (so a new quiz doesn't duplicate one), and the text around your cursor. Place the cursor where you want the content to go before you run them, so the result fits that spot.
+
 ## 4) Managing Files and Pasting Images
 
 ### Files
@@ -447,6 +449,7 @@ Parameters:
 - `syncGrade` (bool): enables the manual "Submit to Gradebook" button after grading feedback.
 - `autoGrade` (bool): controls posted-grade vs comment-only behavior in the linked gradebook.
 - Body is teaching objective/context.
+- The AI "student" sees the topic content around the interaction and the course's audience level, and scores the learner's explanation against that content.
 
 ### 7.9 Prompt
 
@@ -571,6 +574,7 @@ Open: sidebar `Settings`.
 - **Name**: short course handle.
 - **Title**: display title in UI.
 - **Description**: course summary.
+- **Audience level**: who the course is written for (default **University student**; pick a suggestion such as *High school student* or *Graduate student*, or type your own). AI tools pitch generated topics, exams, quizzes, sections, feedback, and grading to this level.
 - **State**: `published` or `unpublished`.
 - **Delete Protected**: blocks destructive deletion.
 - **GitHub account/repository**: source-of-truth repo location.

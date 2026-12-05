@@ -51,11 +51,57 @@ function isAllowedPath(path, size) {
   return ALLOWED_EXTENSIONS.has(getExtension(path));
 }
 
-function buildGeminiPrompt({ title, body, gradingCriteria, owner, repo, branch, files, filesSkipped }) {
+// Optional course/topic context the client may send (see githubGradeContextFields in
+// src/utils/aiContext.js). Every field is optional so older clients keep working.
+export const MAX_CONTEXT_TOPIC_CHARS = 30000;
+export const MAX_CONTEXT_FEEDBACK_CHARS = 2000;
+
+export function readGradeContext(payload) {
+  const text = (value, max) => {
+    const s = typeof value === 'string' ? value.trim() : '';
+    return max && s.length > max ? s.slice(s.length - max) : s;
+  };
+  const score = Number(payload?.previousScore);
+  return {
+    courseTitle: text(payload?.courseTitle, 300),
+    audienceLevel: text(payload?.audienceLevel, 200),
+    topicTitle: text(payload?.topicTitle, 300),
+    topicInstruction: text(payload?.topicInstruction, MAX_CONTEXT_TOPIC_CHARS),
+    previousScore: payload?.previousScore !== undefined && payload?.previousScore !== null && Number.isFinite(score) && score >= 0 ? score : null,
+    previousFeedback: text(payload?.previousFeedback, MAX_CONTEXT_FEEDBACK_CHARS),
+  };
+}
+
+export function formatGradeContext(context = {}) {
+  const lines = [];
+  if (context.courseTitle) lines.push(`Course: ${context.courseTitle}`);
+  if (context.audienceLevel) lines.push(`Audience level: ${context.audienceLevel}`);
+  if (context.topicTitle) lines.push(`Topic: ${context.topicTitle}`);
+  const sections = lines.length ? [lines.join('\n')] : [];
+  if (context.topicInstruction) {
+    sections.push(`Topic instruction — the course content the learner studied before this assignment:\n[START OF TOPIC INSTRUCTION]\n${context.topicInstruction}\n[END OF TOPIC INSTRUCTION]`);
+  }
+  if (context.previousFeedback || context.previousScore !== null && context.previousScore !== undefined) {
+    const score = context.previousScore !== null && context.previousScore !== undefined ? `Previous score: ${context.previousScore}%\n` : '';
+    sections.push(`${score}Previous feedback — what the learner was told on their previous attempt:\n[START OF PREVIOUS FEEDBACK]\n${context.previousFeedback || '(none)'}\n[END OF PREVIOUS FEEDBACK]`);
+  }
+  return sections.join('\n\n');
+}
+
+function gradeContextRules(context = {}) {
+  const rules = [];
+  if (context.audienceLevel) rules.push(`- Pitch the feedback's vocabulary and depth to the audience level (${context.audienceLevel}).`);
+  if (context.topicInstruction) rules.push('- Where relevant, connect recommendations to concepts from the topic instruction.');
+  if (context.previousFeedback || (context.previousScore !== null && context.previousScore !== undefined)) rules.push('- This is a resubmission: in the Summary, briefly note what improved since the previous feedback and what is still outstanding.');
+  return rules.length ? `\n${rules.join('\n')}` : '';
+}
+
+export function buildGeminiPrompt({ title, body, gradingCriteria, owner, repo, branch, files, filesSkipped, context = {} }) {
   const fileSection = files.map((f) => `## ${f.path}\n${f.content}`).join('\n\n');
+  const contextSection = formatGradeContext(context);
 
   return `You are grading a student's GitHub repository submission. Be a constructive, specific code reviewer.
-
+${contextSection ? `\n${contextSection}\n` : ''}
 Title: ${title || '(no title)'}
 Instructions to learner:
 ${body || '(none provided)'}
@@ -92,7 +138,7 @@ Level 4 heading sections (####) for 4-5 concrete, prioritized recommendations. F
 Rules:
 - Stay strictly grounded in the provided files. Do NOT invent paths, snippets, or behavior that wasn't shown.
 - If a strength or weakness can't be supported by a real snippet, omit that bullet rather than fabricate.
-- Total length: 300-700 words.
+- Total length: 300-700 words.${gradeContextRules(context)}
 
 Respond ONLY with a single JSON object, no markdown fences around the JSON object itself, in this exact shape:
 { "percentCorrect": <integer 0-100>, "feedback": "<the full markdown feedback string>" }
@@ -228,7 +274,7 @@ export function createGithubGradeHandler({ createSupabaseClientFromAuthHeader, g
       return jsonResponse({ ok: false, error: 'Unable to fetch any repository files.' }, 200);
     }
 
-    const prompt = buildGeminiPrompt({ title, body, gradingCriteria, owner, repo, branch, files: fetchedFiles, filesSkipped });
+    const prompt = buildGeminiPrompt({ title, body, gradingCriteria, owner, repo, branch, files: fetchedFiles, filesSkipped, context: readGradeContext(payload) });
 
     const geminiBody = {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],

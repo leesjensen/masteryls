@@ -6,6 +6,7 @@ import { buildPulsePrompt } from '../utils/pulsePrompt.js';
 import { MERMAID_PROMPT_GUIDELINES } from '../utils/mermaidPromptGuidelines.js';
 import { INLINE_CODE_PROMPT_GUIDELINE, convertMathDelimitersToInlineCode } from '../utils/inlineCodeMarkdown.js';
 import { buildImagePromptText, IMAGE_STYLE_VISUAL } from '../utils/imagePrompt.js';
+import { DEFAULT_AUDIENCE_LEVEL, formatEditorContext, editorContextRequirements, formatInteractionContext, interactionContextRequirements, formatCourseContext, formatPreviousAttempt, clampTail, MAX_TOPIC_CONTEXT_CHARS } from '../utils/aiContext.js';
 
 /**
  * Generates a course structure in JSON format using AI, based on the provided title and description.
@@ -80,7 +81,8 @@ Requirements:
  * @param {string} description - A description of the instructional topic.
  * @returns {Promise<string>} A promise that resolves to the generated markdown content.
  */
-export async function aiTopicGenerator(courseDescription, title, description, moduleTitle, otherTopicDescriptions) {
+export async function aiTopicGenerator(courseDescription, title, description, moduleTitle, otherTopicDescriptions, { courseTitle = '', audienceLevel = DEFAULT_AUDIENCE_LEVEL, previousTopic = null } = {}) {
+  const previousTopicText = previousTopic?.title ? `\nPrevious topic (learners finish this just before this topic): ${previousTopic.title}${previousTopic.description ? ` — ${previousTopic.description}` : ''}` : '';
   const prompt = `You are an expert educational content creator.
 Generate comprehensive, well-structured markdown content for online courses.
 Focus on clear explanations, practical examples, and pedagogically sound structure.
@@ -89,10 +91,14 @@ Create comprehensive markdown content for an instructional topic titled "${title
 
 Topic Description: ${description}
 Module Title: ${moduleTitle}
-Other topics in the Module: ${otherTopicDescriptions}
-Course Description: ${courseDescription}
+Other topics in the Module (title: description):
+${otherTopicDescriptions || '(none)'}${previousTopicText}
+${courseTitle ? `Course Title: ${courseTitle}\n` : ''}Course Description: ${courseDescription}
+Audience level: ${audienceLevel}
 
 Requirements:
+- Write for the audience level (${audienceLevel})
+- Build on the previous topic where it helps, and leave material that belongs to the module's other topics to those topics
 - Start with a level 1 heading using only the exact title
 - Use proper markdown formatting
 - Include overview but do not label it as "Overview"
@@ -112,14 +118,19 @@ Requirements:
   return convertMathDelimitersToInlineCode(await makeSimpleAiRequest(prompt));
 }
 
-export async function aiExamGenerator(courseDescription, title, description) {
+export async function aiExamGenerator(courseDescription, title, description, { courseTitle = '', moduleTitle = '', audienceLevel = DEFAULT_AUDIENCE_LEVEL, coveredTopics = [] } = {}) {
+  const coveredText = (coveredTopics || [])
+    .filter((topic) => topic?.title)
+    .map((topic) => `- ${topic.title}${topic.description ? `: ${topic.description}` : ''}`)
+    .join('\n');
   const prompt = `You are an expert educational content creator. 
 
 Create markdown content for an instructional exam.
 
 Topic Description: ${description}
-Course Description: ${courseDescription}
-
+${courseTitle ? `Course Title: ${courseTitle}\n` : ''}Course Description: ${courseDescription}
+${moduleTitle ? `Module: ${moduleTitle}\n` : ''}Audience level: ${audienceLevel}
+${coveredText ? `\nTopics this exam covers (title: description):\n${coveredText}\n` : ''}
 Generate 10 multiple choice or essay questions of the format:
 
 ### Example question title
@@ -141,7 +152,7 @@ question body
 - Start with a level 1 heading using only the exact title
 - Use proper markdown formatting
 - Include overview but do not label it as "Overview"
-- Test on a first year university level student level
+- Pitch the questions to the audience level (${audienceLevel})${coveredText ? '\n- Spread the questions across the topics this exam covers' : ''}
 - base questions on the topic ${title}
 - base questions on the content ${description}
 - prefer coding questions where applicable
@@ -1005,7 +1016,7 @@ Requirements:
  * @param {string} subject - The specific subject for the section.
  * @returns {Promise<string>} A promise that resolves to the generated section in markdown format.
  */
-export async function aiSectionGenerator(topic, subject) {
+export async function aiSectionGenerator(topic, subject, context = null) {
   const prompt = `You are an expert educational content creator.
 Generate a section for a course topic that uses the following format:
 
@@ -1030,14 +1041,14 @@ question text
 
 Instructional topic: ${topic}
 Section subject: ${subject}
-
+${context ? `\n${formatEditorContext(context)}\n` : ''}
 Requirements:
 - Create a course topic section based on the provided topic and section subject
 - The response must be valid GitHub-flavored markdown
 - The section title should be concise and descriptive
 - The section body should be clear and unambiguous
 - Ensure that the section is educational and reinforces key concepts from the topic
-- If the section includes a multiple choice question, immediately under each choice include precomputed feedback (indented by exactly two spaces) that will be shown to a learner who selects that choice: address the student directly, confirm the correct choice or explain why an incorrect choice is wrong and give the correct answer briefly, and keep each feedback supportive and under 150 words
+${context ? `${editorContextRequirements(context)}\n` : ''}- If the section includes a multiple choice question, immediately under each choice include precomputed feedback (indented by exactly two spaces) that will be shown to a learner who selects that choice: address the student directly, confirm the correct choice or explain why an incorrect choice is wrong and give the correct answer briefly, and keep each feedback supportive and under 150 words
 - ${MERMAID_PROMPT_GUIDELINES}
 `;
 
@@ -1052,7 +1063,7 @@ Requirements:
  * @param {string} subject - The specific subject for the quiz question.
  * @returns {Promise<string>} A promise that resolves to the generated quiz question in markdown format.
  */
-export async function aiQuizGenerator(topic, subject) {
+export async function aiQuizGenerator(topic, subject, context = null) {
   const prompt = `You are an expert educational content creator.
 Generate a multiple choice quiz that uses the following format:
 
@@ -1072,7 +1083,7 @@ question text
 
 Instructional topic: ${topic}
 Question subject: ${subject}
-
+${context ? `\n${formatEditorContext(context)}\n` : ''}
 Requirements:
 - Create a question based on the instructional topic and question subject
 - The response must be valid GitHub-flavored markdown
@@ -1085,7 +1096,7 @@ Requirements:
 - Ensure that the quiz is educational and reinforces key concepts from the topic
 - The quiz should be challenging but fair, suitable for learners who have studied the topic
 - The answer choices must be in a random order
-
+${context ? `- Base the question on what the topic content teaches, especially the text just before the insertion point\n- Do not duplicate an existing interaction\n- Pitch the question to the audience level (${context.audienceLevel})\n` : ''}
 Immediately under each choice, include precomputed feedback that will be shown to a learner who selects that choice. This feedback replaces a feedback response that would otherwise be generated on demand, so write it the same way:
 - Indent every feedback line by exactly two spaces so it attaches to the choice directly above it
 - Write a separate feedback paragraph for every choice, including the correct one
@@ -1107,12 +1118,15 @@ Immediately under each choice, include precomputed feedback that will be shown t
  * @param {string} prompt - The general prompt.
  * @returns {Promise<string>} A promise that resolves to the prompt response.
  */
-export async function aiGeneralPromptResponse(topic, prompt) {
+export async function aiGeneralPromptResponse(topic, prompt, context = null) {
   const fullPrompt = `You are an expert educational content creator.
 Generate a response to the following prompt:
 
 Instructional topic: ${topic}
-Prompt: ${prompt}
+${context ? `\n${formatEditorContext(context)}\n\n` : ''}Prompt:
+[START OF PROMPT]
+${prompt}
+[END OF PROMPT]
 
 Requirements:
 - The response must be valid GitHub-flavored markdown
@@ -1121,7 +1135,7 @@ Requirements:
 - Do not include commentary about the prompt itself
 - Do not include introductions to the response
 - Ensure that the response is educational and reinforces key concepts from the topic
-`;
+${context ? `${editorContextRequirements(context)}\n` : ''}`;
 
   return makeSimpleAiRequest(fullPrompt);
 }
@@ -1246,31 +1260,38 @@ export async function aiImageGenerator(prompt, style = IMAGE_STYLE_VISUAL) {
  *
  * @async
  * @function aiTeachingResponseGenerator
- * @param {string} topicTitle - The title of the topic being discussed.
- * @param {string} topicContent - The content of the topic being discussed.
+ * @param {string} activityTitle - The title of the teaching interaction (falls back to the topic title).
+ * @param {string} topicContent - The markdown of the topic the interaction lives in.
  * @param {object[]} messages - The conversation between the user and the AI student.
+ * @param {object} [context] - Course/topic context from buildInteractionAiContext (course, audience, topic title).
  * @returns {Promise<string>} A promise that resolves to the generated discussion response.
  */
-export async function aiTeachingResponseGenerator(topicTitle, topicContent, messages) {
+export async function aiTeachingResponseGenerator(activityTitle, topicContent, messages, context = null) {
+  const preparedContent = clampTail(topicContentForAi(topicContent), MAX_TOPIC_CONTEXT_CHARS);
+  const contextText = context ? `${formatCourseContext(context)}\n` : '';
   const instructions = {
     parts: [
       {
         text: `
-You are a student trying understand course material. The user is responding to your questions as a teacher.
-You have access to the following topic content that you are currently studying:
+You are a student trying to understand course material. The user is acting as your teacher and is answering the question you asked.
 
-TOPIC: ${topicTitle}
+${contextText}Teaching activity: ${activityTitle || context?.topicTitle || '(untitled)'}
 
-CONTENT: ${topicContent}
+Topic content you are studying — use it to judge whether the teacher's explanation is accurate and complete, but never recite it or answer the question for the teacher:
+[START OF TOPIC CONTENT]
+${preparedContent || '(no topic content provided)'}
+[END OF TOPIC CONTENT]
 
 Respond to what the user is attempting to explain in a positive and constructive manner. 
 - The response must be valid GitHub-flavored markdown
+- Speak as a learner at the audience level (${context?.audienceLevel || DEFAULT_AUDIENCE_LEVEL})
 - Prefer short responses of less than 50 words with one or two concise paragraphs
 - Respond positively when the teacher is correct
 - Ask for clarification when the teacher is incorrect
 - Directly address the teacher's explanation
 - Never answer the question yourself unless the teacher has already answered it
-- Only reference content that is found in this conversation
+- Only reference content that is found in this conversation or in the topic content
+- Score the teacher's understanding against the topic content: credit explanations that match it, and ask about important points from it that the teacher has missed or gotten wrong
 - If the teacher is incorrect then ask for clarification on specific points
 - Stay focused on the educational content and avoid unrelated topics
 - At the end of your response, return a percentage score of how well the teacher has answered the question in the format: "Understanding Score: XX%"
@@ -1382,16 +1403,16 @@ function cleanSelectedMarkdownResponse(responseText) {
  * @param {Object} data - An object containing details about the quiz question and the student's answer.
  * @returns {Promise<string>} A promise that resolves to the generated feedback string.
  */
-export async function aiChoiceInteractionFeedbackGenerator(data, user) {
+export async function aiChoiceInteractionFeedbackGenerator(data, user, context = null) {
   const prompt = `You are an expert educational content creator.
 Generate constructive feedback for a student's answer to a quiz question.
 Focus on clear explanations, encouragement, and guidance for improvement.
-
+${context ? `\n${formatInteractionContext(context, { includePreviousAttempt: false })}\n` : ''}
 ${Object.entries(data)
   .map(([key, value]) => `- ${key}: ${value}`)
   .join('\n')}
 
-Requirements:
+Requirements:${context ? `\n${interactionContextRequirements({ ...context, previousFeedback: '', previousScore: null })}` : ''}
 - Address the student directly
 - The feedback to be part of a larger conversation that is already occurring
 - Acknowledge any correct aspects of the student's answer
@@ -1406,7 +1427,7 @@ Requirements:
   return await makeSimpleAiRequest(prompt, user);
 }
 
-export async function aiEssayInteractionFeedbackGenerator(data, user) {
+export async function aiEssayInteractionFeedbackGenerator(data, user, context = null) {
   const topicTitle = String(data?.topicTitle ?? data?.['topic title'] ?? '').trim();
   const questionTitle = String(data?.questionTitle ?? data?.['question title'] ?? '').trim();
   const topicInstruction = String(data?.topicInstruction ?? data?.['topic instruction'] ?? '').trim();
@@ -1422,7 +1443,7 @@ export async function aiEssayInteractionFeedbackGenerator(data, user) {
 Generate constructive feedback for a student's essay response.
 Focus on clear explanations, encouragement, and guidance for improvement.
 
-${topicTitle ? `Topic title: ${topicTitle}\n` : ''}${questionTitle ? `Question title: ${questionTitle}\n` : ''}
+${context ? `${formatCourseContext({ ...context, topicTitle: '', topicDescription: '' })}\n` : ''}${topicTitle ? `Topic title: ${topicTitle}\n` : ''}${questionTitle ? `Question title: ${questionTitle}\n` : ''}
 Topic instruction — the course topic's instructional content that this question is drawn from. Treat it as the authoritative source of truth for what a correct answer should contain:
 [START OF TOPIC INSTRUCTION]
 ${topicInstruction || '(no topic instruction provided)'}
@@ -1437,8 +1458,8 @@ Student essay — the student's response to grade:
 [START OF STUDENT ESSAY]
 ${essay}
 [END OF STUDENT ESSAY]
-${hasGradingCriteria ? `\nGrading criteria — required scoring criteria to apply:\n[START OF GRADING CRITERIA]\n${gradingCriteria}\n[END OF GRADING CRITERIA]\n` : ''}
-Requirements:
+${hasGradingCriteria ? `\nGrading criteria — required scoring criteria to apply:\n[START OF GRADING CRITERIA]\n${gradingCriteria}\n[END OF GRADING CRITERIA]\n` : ''}${context && formatPreviousAttempt(context) ? `\n${formatPreviousAttempt(context)}\n` : ''}
+Requirements:${context ? `\n${interactionContextRequirements({ ...context, topicInstruction: '' })}` : ''}
 - Start the response with json that indicates the percentage correct in the format: {"percentCorrect": XX}
 - Score the response against the question using the topic instruction as the source of truth${hasGradingCriteria ? ', and apply the grading criteria as required scoring criteria' : ''}
 - Address the student directly
@@ -1464,10 +1485,10 @@ Requirements:
   return { feedback, percentCorrect: feedbackData.percentCorrect };
 }
 
-export async function aiWebPageFeedbackGenerator(data, user) {
+export async function aiWebPageFeedbackGenerator(data, user, context = null) {
   const prompt = `You are an expert educational code reviewer.
 Evaluate a learner's submitted HTML web page.
-
+${context ? `\n${formatInteractionContext(context)}\n` : ''}
 ${Object.entries(data)
   .filter(([, v]) => v)
   .map(([key, value]) => `- ${key}: ${value}`)
@@ -1481,7 +1502,7 @@ Requirements:
 - Note any gaps or issues clearly but constructively
 - Keep the tone encouraging
 - Limit feedback to 150 words or less
-`;
+${context ? `${interactionContextRequirements(context)}\n` : ''}`;
 
   let feedbackData = { percentCorrect: undefined };
   let feedback = await makeSimpleAiRequest(prompt, user);
@@ -1499,7 +1520,7 @@ Requirements:
 
 const GEMINI_INLINE_SUPPORTED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif', 'application/pdf']);
 
-export async function aiFileInteractionFeedbackGenerator(data, user) {
+export async function aiFileInteractionFeedbackGenerator(data, user, context = null) {
   const files = Array.isArray(data?.files) ? data.files : [];
   const inlineParts = [];
   const inlineFileNames = [];
@@ -1516,7 +1537,7 @@ export async function aiFileInteractionFeedbackGenerator(data, user) {
 
   const promptText = `You are an expert educational reviewer.
 Evaluate a learner's file submission against the provided grading criteria. Ground every observation in what you can see in the attached files.
-
+${context ? `\n${formatInteractionContext(context)}\n` : ''}
 - title: ${data?.title || '(no title)'}
 - instructions to learner: ${data?.body || '(none)'}
 - gradingCriteria: ${data?.gradingCriteria || ''}
@@ -1533,7 +1554,7 @@ Requirements:
 - Reference the specific file(s) you are commenting on by name when relevant
 - Keep the tone encouraging
 - Limit feedback to 200 words
-`;
+${context ? `${interactionContextRequirements(context)}\n` : ''}`;
 
   const parts = [{ text: promptText }, ...inlineParts];
   const responseText = await makeAiRequest(null, [{ role: 'user', parts }], user);
@@ -1567,7 +1588,7 @@ function extractFirstHttpUrl(text) {
  * @param {Object} user - Current learner/user context.
  * @returns {Promise<{ feedback: string, percentCorrect: number, targetUrl: string, fetchStatus?: number }>} Grading feedback and score.
  */
-export async function aiUrlFeedbackGenerator(data, gradingCriteria, urlPrompt, user) {
+export async function aiUrlFeedbackGenerator(data, gradingCriteria, urlPrompt, user, context = null) {
   const sourceUrl = String(data?.learnerUrl || '').trim();
   if (!sourceUrl) {
     throw new Error('A learner URL is required for criteria-target grading.');
@@ -1624,7 +1645,7 @@ Requirements:
 
   const prompt = `You are an expert educational reviewer.
 Evaluate the learner submission using the grading criteria and the fetched target reference.
-
+${context ? `\n${formatInteractionContext(context)}\n` : ''}
 ${Object.entries(data || {})
   .filter(([, v]) => v !== undefined && v !== null && v !== '')
   .map(([key, value]) => `- ${key}: ${value}`)
@@ -1651,7 +1672,7 @@ Requirements:
 - Acknowledge strengths
 - Identify improvement areas clearly and constructively
 - Keep feedback supportive
-- Limit feedback to 180 words or less`;
+- Limit feedback to 180 words or less${context ? `\n${interactionContextRequirements(context)}` : ''}`;
 
   let feedbackData = { percentCorrect: undefined };
   let feedback = await makeSimpleAiRequest(prompt, user);

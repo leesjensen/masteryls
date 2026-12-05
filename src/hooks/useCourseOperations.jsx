@@ -6,6 +6,7 @@ import MarkdownStatic from '../components/MarkdownStatic';
 import { generateId } from '../utils/utils';
 import { gitBlobSha } from '../utils/gitBlobSha.js';
 import { resolveSnapshotRawUrl, invalidateRawGitHubSnapshot, setRawGitHubSnapshot, replaceRawGitHubRef } from '../utils/githubRawSnapshot.js';
+import { buildPromptInteractionRequest, buildAiWebPageGenerationRequest, githubGradeContextFields, resolveAudienceLevel } from '../utils/aiContext.js';
 import { extractInteractionMetas, isSubmittableInteractionType, normalizeInteractionIds, parseInteractionMeta } from '../utils/interactionMeta';
 import { calculateGraceDays, formatGraceDaysLine, parseScheduleMarkdown, remapScheduleToStartDate, scheduleDateStatus, serializeScheduleMarkdown } from '../utils/scheduleMarkdown';
 import { resolveLearnerSchedule } from '../utils/scheduleResolution';
@@ -1463,7 +1464,15 @@ ${topicDescription || 'overview content placeholder'}`;
         break;
       case 'exam':
         if (topicDescription && topicDescription.trim().length > 0) {
-          basicContent = await aiExamGenerator(courseContext.description, topic.title, topicDescription);
+          const module = courseContext.moduleFromTopic?.(topic);
+          // The exam covers the module's other (non-exam) topics.
+          const coveredTopics = (module?.topics || []).filter((t) => t.id !== topic.id && t.type !== 'exam').map((t) => ({ title: t.title, description: t.description }));
+          basicContent = await aiExamGenerator(courseContext.description, topic.title, topicDescription, {
+            courseTitle: courseContext.title || '',
+            moduleTitle: module?.title || '',
+            audienceLevel: resolveAudienceLevel(courseContext),
+            coveredTopics,
+          });
         }
         break;
       case 'project':
@@ -1473,10 +1482,17 @@ ${topicDescription || 'overview content placeholder'}`;
         if (topicDescription && topicDescription.trim().length > 0) {
           const module = courseContext.moduleFromTopic(topic);
           const otherTopicDescriptions = (module?.topics || [])
-            .map((t) => (t.id !== topic.id ? t.title : null))
-            .filter(Boolean)
-            .join('; ');
-          basicContent = await aiTopicGenerator(courseContext.description, topic.title, topicDescription, module?.title || '', otherTopicDescriptions);
+            .filter((t) => t.id !== topic.id)
+            .map((t) => `- ${t.title}${t.description ? `: ${t.description}` : ''}`)
+            .join('\n');
+          const allTopics = courseContext.allTopics || [];
+          const topicIndex = allTopics.findIndex((t) => t.id === topic.id);
+          const previousTopic = topicIndex > 0 ? allTopics[topicIndex - 1] : null;
+          basicContent = await aiTopicGenerator(courseContext.description, topic.title, topicDescription, module?.title || '', otherTopicDescriptions, {
+            courseTitle: courseContext.title || '',
+            audienceLevel: resolveAudienceLevel(courseContext),
+            previousTopic: previousTopic ? { title: previousTopic.title, description: previousTopic.description } : null,
+          });
         }
         break;
     }
@@ -1484,55 +1500,46 @@ ${topicDescription || 'overview content placeholder'}`;
     return basicContent;
   }
 
-  async function getChoiceInteractionFeedback(data) {
-    return aiChoiceInteractionFeedbackGenerator(data, user);
+  // Interaction AI calls take an optional `context` (from buildInteractionAiContext in
+  // src/utils/aiContext.js): course, audience level, topic, the topic instruction preceding the
+  // interaction, and the learner's previous attempt.
+  async function getChoiceInteractionFeedback(data, context = null) {
+    return aiChoiceInteractionFeedbackGenerator(data, user, context);
   }
 
-  async function getEssayInteractionFeedback(data) {
-    return aiEssayInteractionFeedbackGenerator(data, user);
+  async function getEssayInteractionFeedback(data, context = null) {
+    return aiEssayInteractionFeedbackGenerator(data, user, context);
   }
 
-  async function getPromptResponse(data) {
-    data = 'Limit the response to 100 words or less\n\n' + data;
-    return makeSimpleAiRequest(data, user);
+  async function getPromptResponse(promptOrRequest) {
+    const request = typeof promptOrRequest === 'string' ? { prompt: promptOrRequest } : promptOrRequest || {};
+    return makeSimpleAiRequest(buildPromptInteractionRequest(request), user);
   }
 
-  async function getAiWebPageFeedback(data) {
-    return aiWebPageFeedbackGenerator(data, user);
+  async function getAiWebPageFeedback(data, context = null) {
+    return aiWebPageFeedbackGenerator(data, user, context);
   }
 
-  async function getCriteriaTargetFeedback(data, gradingCriteria, urlPrompt) {
-    return aiUrlFeedbackGenerator(data, gradingCriteria, urlPrompt, user);
+  async function getCriteriaTargetFeedback(data, gradingCriteria, urlPrompt, context = null) {
+    return aiUrlFeedbackGenerator(data, gradingCriteria, urlPrompt, user, context);
   }
 
-  async function getGithubInteractionFeedback(data, gradingCriteria) {
+  async function getGithubInteractionFeedback(data, gradingCriteria, context = null) {
     return service.makeGithubGradeRequest({
       url: data.url,
       title: data.title,
       body: data.body,
       gradingCriteria,
+      ...githubGradeContextFields(context),
     });
   }
 
-  async function getFileInteractionFeedback(data, gradingCriteria) {
-    return aiFileInteractionFeedbackGenerator({ ...data, gradingCriteria }, user);
+  async function getFileInteractionFeedback(data, gradingCriteria, context = null) {
+    return aiFileInteractionFeedbackGenerator({ ...data, gradingCriteria }, user, context);
   }
 
-  async function getAiWebPageResponse({ prompt }) {
-    const data = `Create a complete, standalone HTML web page for a learner submission.
-
-Learner prompt:
-${prompt}
-
-Requirements:
-- Return only HTML. Do not include markdown code fences or explanatory commentary.
-- Include all CSS and JavaScript inline in the document.
-- The page must be valid HTML and fit responsively inside an iframe viewport.
-- Use accessible semantic markup and readable text.
-- Do not use external network resources, remote scripts, remote stylesheets, or tracking.
-- If images are needed, use inline SVG, CSS, or simple placeholders.
-`;
-
+  async function getAiWebPageResponse({ prompt, directions = '', gradingCriteria = '', currentHtml = '', context = null }) {
+    const data = buildAiWebPageGenerationRequest({ prompt, directions, gradingCriteria, currentHtml, context });
     return makeSimpleAiRequest(data, user);
   }
 

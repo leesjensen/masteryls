@@ -7,6 +7,7 @@ import Input from './components/ui/Input.jsx';
 import Textarea from './components/ui/Textarea.jsx';
 import { useAlert } from './contexts/AlertContext.jsx';
 import { useNavigate } from 'react-router-dom';
+import { AUDIENCE_LEVEL_SUGGESTIONS, DEFAULT_AUDIENCE_LEVEL, resolveAudienceLevel } from './utils/aiContext.js';
 
 export default function Settings({ courseOps, user, course }) {
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -38,6 +39,7 @@ export default function Settings({ courseOps, user, course }) {
     state: course.settings.state,
     deleteProtected: course.settings.deleteProtected || false,
     public: course.settings.public || false,
+    audienceLevel: resolveAudienceLevel(course),
   });
 
   const moduleCount = course.modules.length || 0;
@@ -157,7 +159,7 @@ export default function Settings({ courseOps, user, course }) {
   };
 
   const compareCourse = (data) => {
-    return data.name !== course.name || data.title !== course.title || data.description !== course.description || data.githubAccount !== course.gitHub.account || data.githubRepository !== course.gitHub.repository || data.state !== course.settings.state || data.deleteProtected !== (course.settings?.deleteProtected || false) || data.public !== (course.settings?.public || false);
+    return data.name !== course.name || data.title !== course.title || data.description !== course.description || data.githubAccount !== course.gitHub.account || data.githubRepository !== course.gitHub.repository || data.state !== course.settings.state || data.deleteProtected !== (course.settings?.deleteProtected || false) || data.public !== (course.settings?.public || false) || (data.audienceLevel.trim() || DEFAULT_AUDIENCE_LEVEL) !== resolveAudienceLevel(course);
   };
 
   const compareMentors = (newSelected) => {
@@ -220,6 +222,7 @@ export default function Settings({ courseOps, user, course }) {
           state: formData.state,
           deleteProtected: formData.deleteProtected,
           public: formData.public,
+          audienceLevel: formData.audienceLevel.trim() || DEFAULT_AUDIENCE_LEVEL,
         },
       };
       courseOps.service.saveCatalogEntry(catalogEntry);
@@ -467,6 +470,24 @@ export default function Settings({ courseOps, user, course }) {
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-1">Description</label>
               {editorVisible ? <Textarea value={formData.description} onChange={(e) => handleInputChange('description', e.target.value)} className="min-h-[120px]" placeholder="Enter course description" /> : <div className="px-3 py-2 bg-gray-100 border border-gray-200 rounded-md min-h-[120px] text-sm">{formData.description || <span className="text-gray-400">No description set</span>}</div>}
+            </div>
+            <div>
+              <label htmlFor="course-audience-level" className="block text-sm font-semibold text-gray-700 mb-1">
+                Audience level
+              </label>
+              {editorVisible ? (
+                <>
+                  <Input id="course-audience-level" type="text" list="course-audience-level-options" value={formData.audienceLevel} onChange={(e) => handleInputChange('audienceLevel', e.target.value)} placeholder={DEFAULT_AUDIENCE_LEVEL} />
+                  <datalist id="course-audience-level-options">
+                    {AUDIENCE_LEVEL_SUGGESTIONS.map((level) => (
+                      <option key={level} value={level} />
+                    ))}
+                  </datalist>
+                  <p className="mt-1 text-xs text-gray-500">Who the course is written for. AI-generated content, feedback, and grading are pitched to this level.</p>
+                </>
+              ) : (
+                <div className="px-3 py-2 bg-gray-100 border border-gray-200 rounded-md text-sm">{formData.audienceLevel}</div>
+              )}
             </div>
 
             {/* Hidden when the sidebar is too narrow to render the three cards without clipping. */}
