@@ -68,7 +68,7 @@ export default function Editor({ courseOps, user, learningSession }) {
   function getEditor() {
     let editor = null;
     if (learningSession.topic?.type !== 'embedded' && learningSession.topic?.type !== 'video') {
-      editor = <MarkdownEditor ref={markdownEditorRef} course={learningSession.course} currentTopic={learningSession.topic} content={content} contentEpoch={contentEpoch} committedContent={committedContent} diffContent={diffContent} onChange={handleEditorChange} commit={commit} onEditorReady={handleEditorReady} onPasteFiles={handlePastedFiles} onPasteCommitStateChange={setPastingImageCommit} getExistingTopicFileNames={getExistingTopicFileNames} />;
+      editor = <MarkdownEditor ref={markdownEditorRef} course={learningSession.course} currentTopic={learningSession.topic} content={content} contentEpoch={contentEpoch} committedContent={committedContent} diffContent={diffContent} onChange={handleEditorChange} commit={commit} onEditorReady={handleEditorReady} onPasteFiles={handlePastedFiles} onPasteCommitStateChange={setPastingImageCommit} getExistingTopicFileNames={getExistingTopicFileNames} onGenerateTopicDescription={(markdown) => courseOps.generateTopicDescription(learningSession.topic, markdown)} onSaveTopicDescription={(description) => courseOps.updateTopicDescription(learningSession.topic.id, description)} />;
     }
     return editor;
   }

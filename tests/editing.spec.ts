@@ -1253,6 +1253,66 @@ test('a pasted image commits to the CURRENT topic directory after in-app topic n
   expect(uploadedPaths[0]).toBe('something/more/pasted-shot.png');
 });
 
+test('editor updates the current topic description from its content with AI', async ({ page }) => {
+  const topicMarkdown = '# Home\n\nThis course teaches distributed systems: consensus, replication, and how services fail and recover in production.';
+  await initBasicCourse({ page, topicMarkdown });
+  await navigateToCourse(page);
+
+  let aiRequest = '';
+  await page.context().route(/.*supabase.co\/functions\/v1\/gemini(\?.+)?/, async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+      return;
+    }
+    aiRequest = route.request().postData() || '';
+    await route.fulfill({ json: { candidates: [{ content: { parts: [{ text: '**Summary:** An overview of distributed systems.' }] } }] } });
+  });
+
+  let savedCourseJson: any = null;
+  await page.context().route('https://api.github.com/**/contents/course.json', async (route) => {
+    if (route.request().method() === 'PUT') {
+      savedCourseJson = JSON.parse(Buffer.from(route.request().postDataJSON().content, 'base64').toString('utf8'));
+      await route.fulfill({ status: 201, json: { commit: { sha: 'descriptioncommitsha' } } });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.getByRole('code')).toContainText('# Home');
+
+  await page.getByTitle('AI update topic description').click();
+  await expect(page.getByRole('heading', { name: 'Update topic description' })).toBeVisible();
+  // The AI summary is normalized (label/emphasis stripped) and offered for review.
+  const field = page.getByPlaceholder('Topic description');
+  await expect(field).toHaveValue('An overview of distributed systems.');
+  expect(aiRequest).toContain('consensus, replication');
+
+  await field.fill('An overview of distributed systems, edited by the author.');
+  await page.getByRole('button', { name: 'Save description' }).click();
+
+  await expect.poll(() => savedCourseJson).not.toBeNull();
+  const home = savedCourseJson.modules.flatMap((m: any) => m.topics).find((t: any) => t.id === '2b3c4d5e-6f7a-8b9c-0d1e-2f3a4b5c6d7e');
+  expect(home.description).toBe('An overview of distributed systems, edited by the author.');
+  await expect(page.getByText('Topic description updated.')).toBeVisible();
+});
+
+test('editor hides the topic description action for exam topics', async ({ page }) => {
+  await initAndOpenBasicCourse({ page });
+  await page.context().route(/https:\/\/api\.github\.com\/repos\/ghAccount\/ghRepo\/contents\/something(\?.*)?$/, async (route) => {
+    await route.fulfill({ json: [] });
+  });
+  await page.context().route('https://api.github.com/**/contents/something/exam.md', async (route) => {
+    await route.fulfill({ json: { name: 'exam.md', path: 'something/exam.md', sha: 'examsha', type: 'file', content: Buffer.from('# Exam\n').toString('base64'), encoding: 'base64' } });
+  });
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.getByTitle('AI update topic description')).toBeVisible();
+
+  await page.getByRole('link', { name: 'exam' }).click();
+  await expect(page).toHaveURL(/564d5e6f-9999-9c0d-1e2f-ffff5c6d7777/);
+  await expect(page.getByTitle('AI update topic description')).toHaveCount(0);
+});
+
 test('editor commits can be shown with diff and apply actions', async ({ page }) => {
   await initAndOpenBasicCourse({ page });
 

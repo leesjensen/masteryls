@@ -479,6 +479,40 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
     return result;
   }
 
+  // Single-topic version of regenerateTopicDescriptions, for the topic editor: summarizes the given
+  // markdown (the editor's current text, so uncommitted major changes are reflected) with the same
+  // AI generator + normalization. Returns '' when the content is too short to summarize.
+  async function generateTopicDescription(topic, markdown) {
+    const course = learningSession?.course;
+    if (!course || !topic) throw new Error('No topic is open.');
+    const text = summarizableTopicText(markdown);
+    if (!text) return '';
+    return normalizeTopicDescription(await aiTopicDescriptionGenerator(text, buildCourseAiContext(course, topic)));
+  }
+
+  // Replaces one topic's course.json `description` (no other structure changes).
+  async function updateTopicDescription(topicId, description) {
+    const course = learningSession?.course;
+    if (!course) throw new Error('No course is open.');
+    const token = user.getSetting('gitHubToken', course.id);
+    if (!user.isEditor(course.id) || !token) {
+      throw new Error('A GitHub token is required to update the topic description.');
+    }
+    const updatedCourse = Course.copy(course);
+    const target = updatedCourse.topicFromId(topicId);
+    if (!target) throw new Error('Topic not found.');
+    const nextDescription = String(description || '').trim();
+    if (target.description === nextDescription) return;
+    target.description = nextDescription;
+    const savedCourse = await _updateCourseStructure(token, updatedCourse, `update(course) description for topic ${target.title}`);
+    const currentTopic = learningSession?.topic;
+    setLearningSession({
+      ...learningSession,
+      course: savedCourse,
+      topic: currentTopic?.id === topicId ? { ...currentTopic, description: nextDescription } : currentTopic,
+    });
+  }
+
   function cleanMarkdownForIndexing(md) {
     let text = md;
 
@@ -3351,6 +3385,8 @@ ${topicDescription || 'overview content placeholder'}`;
     searchCourse,
     reindexCourse,
     regenerateTopicDescriptions,
+    generateTopicDescription,
+    updateTopicDescription,
     setCurrentCourse,
     getTemplateRepositories,
     createCourse,

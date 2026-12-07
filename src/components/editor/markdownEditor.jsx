@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bold, Italic, Code, Heading2, Heading3, Table, List, ListOrdered, Link, Image as ImageIcon, CircleDot, SquareX, BookOpenCheck, FileUp, CloudUpload, ListChecks, TextSelect, Bot, WrapText, GitCompare, WandSparkles, ImagePlus, FileCode2, Globe, GraduationCap, SpellCheck, BarChart3 } from 'lucide-react';
+import { Bold, Italic, Code, Heading2, Heading3, Table, List, ListOrdered, Link, Image as ImageIcon, CircleDot, SquareX, BookOpenCheck, FileUp, CloudUpload, ListChecks, TextSelect, Bot, WrapText, GitCompare, WandSparkles, ImagePlus, FileCode2, Globe, GraduationCap, SpellCheck, BarChart3, ScrollText } from 'lucide-react';
 import MonacoMarkdownEditor from '../../components/MonacoMarkdownEditor';
 import { aiQuizGenerator, aiSectionGenerator, aiGeneralPromptResponse, aiSelectedMarkdownModifier, aiImageGenerator, aiTopicReviewGenerator } from '../../ai/aiContentGenerator';
 import { IMAGE_STYLE_OPTIONS, IMAGE_STYLE_VISUAL } from '../../utils/imagePrompt.js';
@@ -12,6 +12,7 @@ import { createTopicLinkMarkdown } from './topicLinkUtils';
 import { cleanFilename, extensionFromMimeType, toUploadDescriptor } from './fileUploadUtils';
 import { useAlert } from '../../contexts/AlertContext.jsx';
 import useLatest from '../../hooks/useLatest';
+import { isTopicSummarizable } from '../../utils/topicDescription.js';
 
 const defaultImagePlaceholderUrl = 'https://images.unsplash.com/photo-1767597186218-813e8e6c44d6?q=80&w=400';
 const PASTE_HANDLED_FLAG = '__masterylsPasteHandled';
@@ -244,7 +245,7 @@ function computeChangedLineMarkers(baseText, currentText) {
   };
 }
 
-const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, currentTopic, content, contentEpoch, committedContent, diffContent, onChange, commit, onEditorReady, onPasteFiles, onPasteCommitStateChange, getExistingTopicFileNames, showToolbar = true }, ref) {
+const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, currentTopic, content, contentEpoch, committedContent, diffContent, onChange, commit, onEditorReady, onPasteFiles, onPasteCommitStateChange, getExistingTopicFileNames, onGenerateTopicDescription, onSaveTopicDescription, showToolbar = true }, ref) {
   const { showAlert } = useAlert();
   const [editorOptions, setEditorOptions] = React.useState({ wordWrap: 'on', lineNumbers: 'on', changedLines: 'on' });
   const [editorLoaded, setEditorLoaded] = React.useState(false);
@@ -777,6 +778,55 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
     }
   };
 
+  // Regenerate just THIS topic's course-outline description from the editor's current text (so a
+  // major rewrite can be reflected before or after committing), let the editor review/edit it, then
+  // save it to course.json. Same summarizer as Settings → "Summarize topics", scoped to one topic.
+  const canUpdateTopicDescription = Boolean(onGenerateTopicDescription && onSaveTopicDescription && isTopicSummarizable(currentTopic));
+  const updateTopicDescription = async () => {
+    const editor = editorRef.current;
+    const currentMarkdown = editor?.getModel?.()?.getValue?.() ?? content ?? '';
+    let generated = '';
+    try {
+      setGeneratingContent(true);
+      generated = await onGenerateTopicDescription(currentMarkdown);
+    } catch (error) {
+      showAlert({ message: `Failed to generate the topic description: ${error.message}`, type: 'error' });
+      return;
+    } finally {
+      setGeneratingContent(false);
+    }
+    if (!generated) {
+      showAlert({ message: 'Add more content to this topic before generating its description.', type: 'error' });
+      editor?.focus();
+      return;
+    }
+
+    const description = await subjectDialogRef.current.show({
+      title: 'Update topic description',
+      description: 'Review the AI summary of this topic and edit it if needed. Saving replaces the description in the course outline (used by search and AI tools); the topic content is not changed.',
+      placeholder: 'Topic description',
+      confirmButtonText: 'Save description',
+      initialValue: generated,
+      multiline: true,
+      rows: 10,
+    });
+    if (!description?.trim()) {
+      editor?.focus();
+      return;
+    }
+
+    try {
+      setGeneratingContent(true);
+      await onSaveTopicDescription(description.trim());
+      showAlert({ message: 'Topic description updated.', type: 'info' });
+    } catch (error) {
+      showAlert({ message: `Failed to save the topic description: ${error.message}`, type: 'error' });
+    } finally {
+      setGeneratingContent(false);
+      editor?.focus();
+    }
+  };
+
   const toggleWordWrap = () => {
     const nextWordWrap = editorOptions.wordWrap === 'off' ? 'on' : 'off';
     saveEditorOptions({ ...editorOptions, wordWrap: nextWordWrap });
@@ -841,6 +891,7 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
           <EditorButton icon={WandSparkles} onClick={() => modifySelectedMarkdown()} title="AI modify selected markdown" />
           <EditorButton icon={SpellCheck} onClick={() => reviewCurrentTopic()} title="AI topic review (spelling, grammar, content)" />
           <EditorButton icon={ImagePlus} onClick={() => generateAndInsertAiImage()} title="AI generated image" />
+          {canUpdateTopicDescription && <EditorButton icon={ScrollText} onClick={() => updateTopicDescription()} title="AI update topic description" />}
         </div>
       )}
       <div className="flex-1 overflow-hidden">

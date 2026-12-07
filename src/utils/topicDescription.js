@@ -35,8 +35,9 @@ export function normalizeTopicDescription(text) {
   let value = String(text ?? '').trim();
   value = value.replace(/^```[a-z]*\s*\n?([\s\S]*?)\n?```$/i, '$1').trim();
   value = value.replace(/^#{1,6}\s+[^\n]*\n+/, '');
-  value = value.replace(/^(summary|description)\s*:\s*/i, '');
+  // Strip emphasis before the label so a bolded "**Summary:**" label is recognized too.
   value = value.replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, '$1$2');
+  value = value.replace(/^(summary|description)\s*:\s*/i, '');
   value = value.replace(/`([^`]+)`/g, '$1');
   value = value.replace(/\s+/g, ' ').trim();
   value = value.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();

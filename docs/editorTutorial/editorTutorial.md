@@ -194,6 +194,7 @@ Each template inserts a `masteryls` interaction fence with starter JSON/body.
 - **AI modify selected markdown**: rewrites only selected range.
 - **AI topic review**: spelling/grammar/content review.
 - **AI generated image**: generates image asset and inserts markdown.
+- **AI update topic description**: summarizes the topic as it is in the editor now (including changes you haven't committed yet) into a new course-outline description, the same kind of summary that **Summarize topics** in Settings writes for every topic. You review and can edit the text before choosing **Save description**, which commits `course.json`; the topic content itself is not changed. Use it after a major rewrite of one topic. The button is not shown for exam topics or other topic types that Summarize topics skips.
 
 The quiz, section, and prompt-response tools send the AI more than your request: the course title and description, the course's **audience level** (see Settings), the module, the current topic's content and heading outline, the interactions already in the topic (so a new quiz doesn't duplicate one), and the text around your cursor. Place the cursor where you want the content to go before you run them, so the result fits that spot.
 
@@ -596,6 +597,7 @@ Open: sidebar `Settings`.
    - Asks for confirmation first, because existing descriptions are overwritten. While it runs, a progress bar below the buttons shows how many topics are done (for example *Summarizing 4 of 20 topics…*) and which topic is being summarized.
    - Leaves unchanged: **stub** topics (their description is the prompt used to generate their content), **exam** topics (their description is shown to learners as the exam introduction), embedded/video topics, schedules, DRA and interview assessments, and topics with almost no content. A topic whose summary fails keeps its old description.
    - Requires your GitHub token.
+   - To refresh a single topic's description instead, use **AI update topic description** in that topic's editor toolbar.
 
 ### People management
 

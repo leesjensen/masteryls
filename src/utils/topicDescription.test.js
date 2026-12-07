@@ -24,6 +24,7 @@ test('summarizableTopicText strips interactions and rejects near-empty topics', 
 test('normalizeTopicDescription returns a single plain paragraph', () => {
   assert.equal(normalizeTopicDescription('  "This topic explains **closures** and `scope`.\n\nIt ends here."  '), 'This topic explains closures and scope. It ends here.');
   assert.equal(normalizeTopicDescription('```text\nSummary: Learn closures.\n```'), 'Learn closures.');
+  assert.equal(normalizeTopicDescription('**Summary:** Learn closures.'), 'Learn closures.');
   assert.equal(normalizeTopicDescription('## Closures\nLearn closures.'), 'Learn closures.');
   assert.equal(normalizeTopicDescription(''), '');
 
