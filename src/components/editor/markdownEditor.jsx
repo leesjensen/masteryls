@@ -11,6 +11,7 @@ import ImageInsertDialog from './imageInsertDialog';
 import { createTopicLinkMarkdown } from './topicLinkUtils';
 import { cleanFilename, extensionFromMimeType, toUploadDescriptor } from './fileUploadUtils';
 import { useAlert } from '../../contexts/AlertContext.jsx';
+import useLatest from '../../hooks/useLatest';
 
 const defaultImagePlaceholderUrl = 'https://images.unsplash.com/photo-1767597186218-813e8e6c44d6?q=80&w=400';
 const PASTE_HANDLED_FLAG = '__masterylsPasteHandled';
@@ -254,6 +255,13 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
   const subjectDialogRef = React.useRef(null);
   const topicLinkDialogRef = React.useRef(null);
   const imageInsertDialogRef = React.useRef(null);
+  // The paste listener is registered once when Monaco mounts, and the Monaco instance survives
+  // topic switches. Read these callbacks through refs so a paste uploads to the topic being
+  // edited NOW, not the topic that was open when the editor first mounted (which, for Home's
+  // root README.md, committed pasted images to the repository root).
+  const onPasteFilesRef = useLatest(onPasteFiles);
+  const onPasteCommitStateChangeRef = useLatest(onPasteCommitStateChange);
+  const getExistingTopicFileNamesRef = useLatest(getExistingTopicFileNames);
 
   React.useEffect(() => {
     const savedOptions = localStorage.getItem('markdownEditorOptions');
@@ -363,7 +371,7 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
       event.stopPropagation();
       event[PASTE_HANDLED_FLAG] = true;
 
-      const existingNames = new Set((await getExistingTopicFileNames?.()) || []);
+      const existingNames = new Set((await getExistingTopicFileNamesRef.current?.()) || []);
 
       for (const imageFile of imageFiles) {
         const initialDescriptor = toUploadDescriptor(imageFile);
@@ -386,7 +394,7 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
           return;
         }
 
-        onPasteCommitStateChange?.(true);
+        onPasteCommitStateChangeRef.current?.(true);
 
         const requestedNameSanitized = cleanFilename(dialogResult.fileName?.trim()) || suggestedName;
         const requestedWithExt = requestedNameSanitized.includes('.') ? requestedNameSanitized : `${requestedNameSanitized}.${extensionFromMimeType(imageFile.type)}`;
@@ -403,11 +411,11 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
 
         const uploadDescriptor = toUploadDescriptor(renamedFile);
         try {
-          await onPasteFiles?.([uploadDescriptor]);
+          await onPasteFilesRef.current?.([uploadDescriptor]);
           insertFiles([uploadDescriptor.name]);
           existingNames.add(uploadDescriptor.name);
         } finally {
-          onPasteCommitStateChange?.(false);
+          onPasteCommitStateChangeRef.current?.(false);
         }
       }
     };

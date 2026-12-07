@@ -18,7 +18,7 @@ export default function CourseCreationView({ courseOps }) {
         showAlert({ message: 'The provided GitHub token does not have the necessary permissions to create a course.', type: 'error' });
       }
     } catch (error) {
-      showAlert({ message: `Error creating course: ${error.message}`, type: 'error' });
+      showAlert({ message: `Couldn't create the course. ${error.message}`, type: 'error' });
     }
   };
 

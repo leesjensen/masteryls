@@ -1,6 +1,7 @@
 import { generateId } from '../utils/utils';
 import { aiCourseGenerator, aiCourseOverviewGenerator } from '../ai/aiContentGenerator';
 import { LONG_RUNNING_TASK_MESSAGES } from '../utils/loadingMessages.js';
+import { describeCourseCommitError } from '../utils/gitHubErrors.js';
 
 export async function createCourseInternal(service, user, generateWithAi, sourceAccount, sourceRepo, catalogEntry, gitHubToken, setUpdateMessage) {
   if (generateWithAi) {
@@ -8,10 +9,16 @@ export async function createCourseInternal(service, user, generateWithAi, source
     const messageInterval = setInterval(() => {
       setUpdateMessage(LONG_RUNNING_TASK_MESSAGES[Math.floor(Math.random() * LONG_RUNNING_TASK_MESSAGES.length)]);
     }, 3000);
-    const courseJson = await aiCourseGenerator(catalogEntry.title, catalogEntry.description);
-    clearInterval(messageInterval);
-
-    const courseDefinition = JSON.parse(courseJson);
+    let courseDefinition;
+    try {
+      const courseJson = await aiCourseGenerator(catalogEntry.title, catalogEntry.description);
+      courseDefinition = JSON.parse(courseJson);
+      if (!Array.isArray(courseDefinition?.modules)) throw new Error('missing modules');
+    } catch {
+      throw new Error(`The AI couldn't generate a course outline from that description. Try again, or adjust the title and description.`);
+    } finally {
+      clearInterval(messageInterval);
+    }
     courseDefinition.title = catalogEntry.title;
     courseDefinition.description = catalogEntry.description;
     assignCourseIds(courseDefinition);
@@ -72,13 +79,20 @@ async function commitCourseDefinition(service, catalogEntry, courseDefinition, g
   const commitMessage = 'update(course) definition';
   const commitCourseDefinitionUrl = `https://api.github.com/repos/${catalogEntry.gitHub.account}/${catalogEntry.gitHub.repository}/contents/course.json`;
   const courseJson = JSON.stringify(courseDefinition, null, 2);
-  await service.updateGitHubFile(commitCourseDefinitionUrl, courseJson, gitHubToken, commitMessage);
+  try {
+    await service.updateGitHubFile(commitCourseDefinitionUrl, courseJson, gitHubToken, commitMessage);
+  } catch (error) {
+    if (!error?.status) throw error;
+    throw new Error(describeCourseCommitError({ status: error.status, target: `${catalogEntry.gitHub.account}/${catalogEntry.gitHub.repository}` }));
+  }
 }
 
 async function getModulesMarkdown(catalogEntry) {
   const gitHubRepoUrl = `https://raw.githubusercontent.com/${catalogEntry.gitHub.account}/${catalogEntry.gitHub.repository}/main`;
   let response = await fetch(`${gitHubRepoUrl}/instruction/modules.md`);
-  if (!response.ok) throw new Error(`Unable to load modules`);
+  if (!response.ok) {
+    throw new Error(`The new repository has neither a course.json nor an instruction/modules.md, so MasteryLS can't tell what topics the course has. Use a MasteryLS course template, or add one of those files to the template.`);
+  }
   return await response.text();
 }
 
@@ -177,7 +191,9 @@ async function waitForCourseRepositoryReady(service, catalogEntry, gitHubToken, 
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
 
-  throw new Error('Timed out waiting for course repository template to finish provisioning');
+  throw new Error(
+    `GitHub created "${catalogEntry.gitHub.account}/${catalogEntry.gitHub.repository}" but it didn't finish copying the template within a minute. Large templates can take longer; check the repository on GitHub, and if it has content, delete it and try again.`,
+  );
 }
 
 function assignCourseIds(courseDefinition) {

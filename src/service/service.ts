@@ -4,6 +4,7 @@ import { User, CatalogEntry, Enrollment, Role } from '../model';
 import { extractEdgeFunctionErrorMessage } from './edgeFunctionErrors';
 import { instrument, logAction, recordLogin, recordEnrollment, httpClass } from '../observability/observability.js';
 import { deriveProgressSummary } from '../utils/progressSummary.js';
+import { describeTemplateGenerateError } from '../utils/gitHubErrors.js';
 import { listOfflineCourses } from '../utils/offlineCourseStore.js';
 
 function isOffline() {
@@ -117,35 +118,59 @@ class Service {
    * @param gitHubToken - The GitHub personal access token.
    */
   async createCourseRepoFromTemplate(templateOwner: string, templateRepo: string, catalogEntry: CatalogEntry, gitHubToken: string): Promise<void> {
-    try {
-      if (gitHubToken && catalogEntry.gitHub && catalogEntry.gitHub.account && catalogEntry.gitHub.repository) {
-        const targetOwner = catalogEntry.gitHub.account;
-        const targetRepo = catalogEntry.gitHub.repository;
+    if (!(gitHubToken && catalogEntry.gitHub && catalogEntry.gitHub.account && catalogEntry.gitHub.repository)) return;
 
-        let description = catalogEntry.description || 'Course repository generated from template';
-        if (description.length > 300) {
-          description = description.substring(0, 297) + '...';
-        }
+    const targetOwner = catalogEntry.gitHub.account;
+    const targetRepo = catalogEntry.gitHub.repository;
+    const template = `${templateOwner}/${templateRepo}`;
+    const target = `${targetOwner}/${targetRepo}`;
 
-        const url = `https://api.github.com/repos/${templateOwner}/${templateRepo}/generate`;
-        const resp = await fetch(url, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${gitHubToken}`,
-            Accept: 'application/vnd.github.baptiste-preview+json, application/vnd.github+json',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ owner: targetOwner, name: targetRepo, description, private: false }),
-        });
-
-        if (resp.status !== 201) {
-          const errText = await resp.text().catch(() => resp.statusText);
-          throw new Error(`${resp.status} ${errText}`);
-        }
-      }
-    } catch (err: any) {
-      throw new Error(`Failed to create course from template: ${err?.message || err}`);
+    let description = catalogEntry.description || 'Course repository generated from template';
+    if (description.length > 300) {
+      description = description.substring(0, 297) + '...';
     }
+
+    let resp: Response;
+    try {
+      resp = await fetch(`https://api.github.com/repos/${template}/generate`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${gitHubToken}`,
+          Accept: 'application/vnd.github.baptiste-preview+json, application/vnd.github+json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ owner: targetOwner, name: targetRepo, description, private: false }),
+      });
+    } catch {
+      throw new Error(describeTemplateGenerateError({ status: 0, template, target }));
+    }
+    if (resp.status === 201) return;
+
+    const body = await resp.text().catch(() => resp.statusText);
+    // GitHub answers 404 both for a missing template and for a target the token can't write to.
+    // Probe the template with the same token to tell those apart.
+    let templateVisible: boolean | null = null;
+    if (resp.status === 404) {
+      try {
+        const probe = await this.makeGitHubApiRequest(gitHubToken, `https://api.github.com/repos/${template}`);
+        templateVisible = probe.ok ? true : probe.status === 404 ? false : null;
+      } catch {
+        templateVisible = null;
+      }
+    }
+    const error: any = new Error(
+      describeTemplateGenerateError({
+        status: resp.status,
+        body,
+        template,
+        target,
+        templateVisible,
+        rateLimited: resp.headers.get('x-ratelimit-remaining') === '0',
+      }),
+    );
+    error.status = resp.status;
+    error.gitHubResponse = body;
+    throw error;
   }
 
   /**
@@ -1388,7 +1413,9 @@ class Service {
         conflict.code = 'github-conflict';
         throw conflict;
       }
-      throw new Error(`Failed to commit file: ${commitRes.status} ${commitRes.statusText}`);
+      const failure: any = new Error(`Failed to commit file: ${commitRes.status} ${commitRes.statusText}`);
+      failure.status = commitRes.status;
+      throw failure;
     }
 
     const commitData = await commitRes.json();

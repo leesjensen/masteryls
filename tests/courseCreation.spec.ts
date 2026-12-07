@@ -11,11 +11,15 @@ async function mockCourseCreationExternalRequests(
       byucs: ['project-template', 'capstone-template'],
     },
     modulesMarkdown = '## Module 1\n- [Topic 1](topic1.md)\n',
+    generateStatus = 201,
+    templateExists = true,
   }: {
     tokenValid?: boolean;
     hasCourseJson?: boolean;
     templateReposByAccount?: Record<string, string[]>;
     modulesMarkdown?: string;
+    generateStatus?: number;
+    templateExists?: boolean;
   } = {},
 ) {
   const context = page.context();
@@ -39,7 +43,16 @@ async function mockCourseCreationExternalRequests(
     }
 
     if (/^\/repos\/[^/]+\/[^/]+\/generate$/.test(path) && method === 'POST') {
+      if (generateStatus !== 201) {
+        await route.fulfill({ status: generateStatus, json: { message: 'Not Found', documentation_url: 'https://docs.github.com/rest', status: String(generateStatus) } });
+        return;
+      }
       await route.fulfill({ status: 201, json: { id: 123, name: 'generated-course-repo' } });
+      return;
+    }
+
+    if (path === '/repos/csinstructiontemplate/examplecourse' && method === 'GET' && !templateExists) {
+      await route.fulfill({ status: 404, json: { message: 'Not Found' } });
       return;
     }
 
@@ -304,6 +317,34 @@ test('Course Creation creates course from template', async ({ page }) => {
   await page.waitForURL('**/dashboard', { timeout: 20000 });
   await expect(page.getByRole('heading', { name: 'You are enrolled in 1 course' })).toBeVisible({ timeout: 20000 });
   await expect(page.getByText('Error creating course')).not.toBeVisible();
+});
+
+test('Course Creation explains a missing template repository in plain language', async ({ page }) => {
+  await initBasicCourse({ page });
+  await mockCourseCreationExternalRequests(page, { generateStatus: 404, templateExists: false });
+
+  await navigateToDashboard(page);
+  await openCourseCreationForm(page);
+  await fillRequiredCourseFields(page);
+  await page.getByLabel('Source GitHub Template').selectOption('examplecourse');
+  await page.getByRole('button', { name: 'Create Course' }).click();
+
+  await expect(page.getByText(/template repository "csinstructiontemplate\/examplecourse" wasn't found/)).toBeVisible();
+  await expect(page.getByText(/documentation_url|"status": "404"/)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Create a Course' })).toBeVisible();
+});
+
+test('Course Creation explains a token that cannot create repositories in the target account', async ({ page }) => {
+  await initBasicCourse({ page });
+  await mockCourseCreationExternalRequests(page, { generateStatus: 404, templateExists: true });
+
+  await navigateToDashboard(page);
+  await openCourseCreationForm(page);
+  await fillRequiredCourseFields(page);
+  await page.getByLabel('Source GitHub Template').selectOption('examplecourse');
+  await page.getByRole('button', { name: 'Create Course' }).click();
+
+  await expect(page.getByText(/token can't create a repository in "mock-owner"/)).toBeVisible();
 });
 
 test('Course Creation falls back to modules.md when course.json is missing', async ({ page }) => {

@@ -1205,6 +1205,54 @@ test('editor can generate preview and insert an AI image', async ({ page }) => {
   expect(rawPreviewRequests).toBe(0);
 });
 
+test('a pasted image commits to the CURRENT topic directory after in-app topic navigation', async ({ page }) => {
+  // Regression: the paste listener is registered once when Monaco mounts and the editor instance
+  // survives topic switches, so a paste used to upload to the topic open at mount time. Starting on
+  // Home (README.md at the repo root) that committed pasted images to the repository root.
+  await initAndOpenBasicCourse({ page });
+
+  const uploadedPaths: string[] = [];
+  await page.context().route(/https:\/\/api\.github\.com\/repos\/ghAccount\/ghRepo\/contents\/.*\.png$/, async (route) => {
+    if (route.request().method() === 'PUT') {
+      uploadedPaths.push(new URL(route.request().url()).pathname.replace('/repos/ghAccount/ghRepo/contents/', ''));
+      await route.fulfill({ status: 201, json: { commit: { sha: 'pasted-image-commit-sha' } } });
+      return;
+    }
+    await route.fulfill({ status: 404, json: { message: 'Not Found' } });
+  });
+  // topic 1's directory listing (files panel + unique-name check).
+  await page.context().route(/https:\/\/api\.github\.com\/repos\/ghAccount\/ghRepo\/contents\/something\/more(\?.*)?$/, async (route) => {
+    await route.fulfill({ json: [] });
+  });
+  // Edit mode loads topic 1 at HEAD via the Contents API.
+  await page.context().route('https://api.github.com/**/contents/something/more/topic1.md', async (route) => {
+    await route.fulfill({ json: { name: 'topic1.md', path: 'something/more/topic1.md', sha: 'topic1sha', type: 'file', content: Buffer.from('# Topic one\n').toString('base64'), encoding: 'base64' } });
+  });
+
+  // Mount the editor on Home, then navigate in-SPA (no reload) to topic 1 (something/more/topic1.md).
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.getByRole('code')).toContainText('# Home');
+  await page.getByRole('link', { name: 'topic 1' }).click();
+  await expect(page).toHaveURL(/3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f/);
+  await expect(page.getByRole('code')).toContainText('# Topic one');
+
+  // Paste a 1x1 PNG into the focused editor.
+  await page.getByRole('textbox', { name: 'Editor content' }).focus();
+  await page.evaluate(async () => {
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5fNzsAAAAASUVORK5CYII=';
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], 'clip.png', { type: 'image/png' }));
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+
+  await page.getByLabel('File name').fill('pasted-shot.png');
+  await page.getByRole('button', { name: 'Commit', exact: true }).last().click();
+
+  await expect.poll(() => uploadedPaths.length).toBe(1);
+  expect(uploadedPaths[0]).toBe('something/more/pasted-shot.png');
+});
+
 test('editor commits can be shown with diff and apply actions', async ({ page }) => {
   await initAndOpenBasicCourse({ page });
 
