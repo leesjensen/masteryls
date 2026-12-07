@@ -8,7 +8,7 @@ export const IMAGE_STYLE_PHOTO = 'photo';
 export const IMAGE_STYLE_WATERCOLOR = 'watercolor';
 export const IMAGE_STYLE_LINE_ART = 'line-art';
 export const IMAGE_STYLE_RENDER_3D = '3d-render';
-export const IMAGE_STYLE_MINIMALIST = 'minimalist';
+export const IMAGE_STYLE_COMIC = 'comic';
 
 // Shared across every style. Artistic styles additionally ask for no text, since image models render
 // typography poorly outside the infographic style; the "visual" style keeps its text labels.
@@ -70,15 +70,20 @@ ${NO_TEXT}
 ${NO_TEXT}
 - Avoid flat vector, hand-drawn, and photographic styling; this should read as a rendered 3D scene.`,
   },
-  [IMAGE_STYLE_MINIMALIST]: {
-    label: 'Minimalist',
-    description: 'Flat, simple shapes',
-    lead: 'Create a high-quality minimalist illustration for course content based on this prompt:',
-    body: `- Flat, minimalist design using bold simple geometric shapes and generous negative space.
-- A limited, harmonious palette of two to four colors on a clean background.
-- Reduce the subject to its essential forms; no fine detail, texture, or gradients.
-${NO_TEXT}
-- Avoid photographic, 3D, and busy infographic styling.`,
+  // Comics tell the concept as a short story, so unlike the other artistic styles they allow brief
+  // speech bubbles/captions, kept sparse because image models render long text poorly.
+  [IMAGE_STYLE_COMIC]: {
+    label: 'Comic',
+    description: 'Multi-panel comic strip',
+    lead: 'Create a high-quality comic page for course content that tells the idea in this prompt as a short visual story:',
+    body: `- Between 2 and 7 panels. Choose the count from how much the prompt covers: a single idea needs only 2–3 panels, a multi-step process may use up to 7.
+- Row-based layout: panels sit in horizontal rows (at most 3 rows), read left to right, then top to bottom.
+- Vary panel sizes like a real comic. Exactly one dominant hero panel, clearly the largest, shows the key moment or core concept. The remaining panels are smaller beat panels for setup, steps, and payoff.
+- Never use an even grid: rows hold different numbers of panels, and panels within a row have different widths.
+- Clean black panel borders with consistent white gutters between panels.
+- Bold inked linework with flat, vibrant colors, in a modern educational graphic-novel style; consistent characters and setting across panels.
+- Text is sparse: only short speech bubbles or caption boxes (a few words each) where they carry the idea, in clear, legible comic lettering. No page title.
+- Avoid photographic, 3D-rendered, and infographic styling.`,
   },
 };
 
