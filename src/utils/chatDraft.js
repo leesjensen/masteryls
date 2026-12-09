@@ -13,7 +13,7 @@ export function chatDraftKey({ enrollmentId, topicId, scope = '' } = {}) {
   return `${PREFIX}${enrollmentId}:${topicId}${scope ? `:${scope}` : ''}`;
 }
 
-/** Reads a saved draft → `{ text, pasteCount }`, or null when absent/unreadable. Never throws. */
+/** Reads a saved draft → `{ text, pasteCount, pastedWords }`, or null when absent/unreadable. Never throws. */
 export function readChatDraft(storage, key) {
   if (!storage || !key) return null;
   try {
@@ -22,21 +22,21 @@ export function readChatDraft(storage, key) {
     const parsed = JSON.parse(raw);
     const text = typeof parsed?.text === 'string' ? parsed.text : '';
     if (!text) return null;
-    return { text, pasteCount: Math.max(0, Number(parsed.pasteCount) || 0) };
+    return { text, pasteCount: Math.max(0, Number(parsed.pasteCount) || 0), pastedWords: Math.max(0, Number(parsed.pastedWords) || 0) };
   } catch {
     return null;
   }
 }
 
 /** Saves a draft; an empty/whitespace-only text removes it instead. Never throws. */
-export function writeChatDraft(storage, key, { text = '', pasteCount = 0 } = {}) {
+export function writeChatDraft(storage, key, { text = '', pasteCount = 0, pastedWords = 0 } = {}) {
   if (!storage || !key) return;
   try {
     if (!String(text).trim()) {
       storage.removeItem(key);
       return;
     }
-    storage.setItem(key, JSON.stringify({ text: String(text), pasteCount: Math.max(0, Number(pasteCount) || 0), savedAt: new Date().toISOString() }));
+    storage.setItem(key, JSON.stringify({ text: String(text), pasteCount: Math.max(0, Number(pasteCount) || 0), pastedWords: Math.max(0, Number(pastedWords) || 0), savedAt: new Date().toISOString() }));
   } catch {
     // Storage unavailable (private mode, quota) — the draft simply isn't persisted.
   }

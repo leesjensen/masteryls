@@ -328,7 +328,7 @@ function installFinalEvaluationRows(page: any) {
         interactionId: null,
         duration: 0,
         type: 'interviewUpdate',
-        details: { mode: 'final', interviewState: 'completed', difficulty: 3, masteryScore: 71, evaluation: EVALUATION, ...(pasteCount != null ? { pasteCount } : {}), ...(startedAt != null ? { startedAt } : {}) },
+        details: { mode: 'final', interviewState: 'completed', difficulty: 3, masteryScore: 71, evaluation: EVALUATION, ...(pasteCount != null ? { pasteCount, pastedWords: 120, responseWords: 400 } : {}), ...(startedAt != null ? { startedAt } : {}) },
       });
       const rows = [
         // Bud (the current root user) and Sally; the navigator sorts by learner name (Bud, Sally).
@@ -404,7 +404,7 @@ test('interview: an overseer can page through every learner\'s final evaluation'
   await expect(page.getByText('1 of 2')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Previous learner' })).toBeDisabled();
   // Overseer-only paste count: Bud's final recorded 2 pastes.
-  await expect(page.getByText('2 pastes')).toBeVisible();
+  await expect(page.getByText('2 pastes · 120 of 400 words')).toBeVisible();
   // Completion date + total time live in the shared Evaluation Snapshot (learners see it too).
   await expect(page.getByTestId('interview-evaluation-completion')).toContainText('Completed');
   await expect(page.getByTestId('interview-evaluation-completion')).toContainText('Total time 30m');
@@ -491,6 +491,13 @@ test('interview: an unsent response survives switching tabs and is cleared once 
   await expect(page.getByText('Tell me about yourself.')).toBeVisible();
 
   const responseBox = page.getByPlaceholder('Type your response…');
+  // Simulate pasting three words, then finish typing around them.
+  await responseBox.focus();
+  await responseBox.evaluate((el: HTMLTextAreaElement) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'backend services and');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
   await responseBox.fill('I build backend services and');
 
   // Viewing the scenario unmounts the chat; coming back must restore the half-written response.
@@ -502,6 +509,9 @@ test('interview: an unsent response survives switching tabs and is cleared once 
   // The draft is kept in localStorage so it would also survive a reload / closed browser.
   const storedDraft = async () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('masteryls:chatDraft:')).map((k) => JSON.parse(localStorage.getItem(k) || '{}').text));
   expect(await storedDraft()).toEqual(['I build backend services and']);
+  // The paste tally (count + pasted words) rides along with the saved draft.
+  const storedTally = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('masteryls:chatDraft:')).map((k) => { const d = JSON.parse(localStorage.getItem(k) || '{}'); return [d.pasteCount, d.pastedWords]; }));
+  expect(storedTally).toEqual([[1, 3]]);
 
   await responseBox.fill('I build backend services and APIs.');
   await responseBox.press('Enter');

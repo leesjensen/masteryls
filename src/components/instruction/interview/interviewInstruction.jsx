@@ -263,7 +263,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       setRun(completedRun);
       const summary = summarizeInterviewRun(completedRun, completedRun.difficulty);
       await courseOps.updateInterviewProgress(
-        { state: 'completed', mode: completedRun.mode, difficulty: completedRun.difficulty, startedAt: completedRun.createdAt ?? null, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, pasteCount: summary.pasteCount, evaluation: completedRun.evaluation },
+        { state: 'completed', mode: completedRun.mode, difficulty: completedRun.difficulty, startedAt: completedRun.createdAt ?? null, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, pasteCount: summary.pasteCount, pastedWords: summary.pastedWords, responseWords: summary.responseWords, evaluation: completedRun.evaluation },
         { force: true },
       );
       selectTab('evaluation');

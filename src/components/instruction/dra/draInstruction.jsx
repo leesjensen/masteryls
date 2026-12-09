@@ -2,6 +2,7 @@ import React from 'react';
 import Markdown from '../../Markdown';
 import { parseDraMarkdown } from '../../../utils/draMarkdown';
 import { summarizeDraRun } from './draScore';
+import { messagePasteFields } from '../../../utils/pasteStats';
 import DraInvestigation from './draInvestigation';
 import DraEvaluation from './draEvaluation';
 import CoachPanel from '../../shared/CoachPanel';
@@ -643,7 +644,6 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
   }
 
   async function sendInvestigationMessage(target, text, meta = {}) {
-    const pasteCount = Number(meta?.pasteCount) || 0;
     const conversations = details.conversations || {};
     const participantTargets = target.type === 'stakeholder' ? [target, ...listenerTargets] : [target];
     const listenerTargetKeys = participantTargets.filter((item) => item.key !== target.key).map((item) => item.key);
@@ -661,7 +661,7 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
     };
     const turnId = crypto.randomUUID();
     // Overseer-only paste annotation (learner never sees it); omit when there was no paste.
-    const userMessage = { role: 'user', text, stage: activeStage, turnId, ...(pasteCount > 0 ? { pasteCount } : {}) };
+    const userMessage = { role: 'user', text, stage: activeStage, turnId, ...messagePasteFields(meta, text) };
     const withUser = [...(currentConversation.messages || []), userMessage];
     applyStateUpdate({
       ...details,

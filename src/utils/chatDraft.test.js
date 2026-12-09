@@ -22,8 +22,14 @@ test('chatDraftKey scopes by enrollment, topic, and optional scope', () => {
 
 test('write then read round-trips text and paste count', () => {
   const storage = memoryStorage();
-  writeChatDraft(storage, 'k', { text: 'half an answer', pasteCount: 2 });
-  assert.deepEqual(readChatDraft(storage, 'k'), { text: 'half an answer', pasteCount: 2 });
+  writeChatDraft(storage, 'k', { text: 'half an answer', pasteCount: 2, pastedWords: 3 });
+  assert.deepEqual(readChatDraft(storage, 'k'), { text: 'half an answer', pasteCount: 2, pastedWords: 3 });
+});
+
+test('drafts saved before pastedWords existed read it as 0', () => {
+  const storage = memoryStorage();
+  storage.setItem('k', JSON.stringify({ text: 'older draft', pasteCount: 1 }));
+  assert.deepEqual(readChatDraft(storage, 'k'), { text: 'older draft', pasteCount: 1, pastedWords: 0 });
 });
 
 test('writing empty text removes the draft', () => {

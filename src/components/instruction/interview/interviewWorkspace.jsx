@@ -4,6 +4,7 @@ import { generateId } from '../../../utils/utils';
 import Spinner from '../../Spinner';
 import ChatPanel from '../../shared/ChatPanel';
 import { chatDraftKey } from '../../../utils/chatDraft';
+import { messagePasteFields } from '../../../utils/pasteStats';
 import { summarizeInterviewRun } from './interviewScore';
 
 function SessionSidebar({ sessions = [], currentIndex = -1, selectedIndex = -1, allInterviewers = [], onSelect, isRunComplete = false, onSelectCompletion }) {
@@ -152,7 +153,6 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
   async function handleSend(text, meta = {}) {
     if (!currentSession) return;
 
-    const pasteCount = Number(meta?.pasteCount) || 0;
     const userMessage = {
       id: generateId(),
       role: 'user',
@@ -161,7 +161,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
       speakerRole: '',
       text,
       // Overseer-only paste annotation (learner never sees it); omit when there was no paste.
-      ...(pasteCount > 0 ? { pasteCount } : {}),
+      ...messagePasteFields(meta, text),
     };
 
     setSending(true);
@@ -244,7 +244,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
       if (finalRun.completedAt) {
         const summary = summarizeInterviewRun(finalRun, finalRun.difficulty);
         await courseOps.updateInterviewProgress(
-          { state: 'completed', mode: finalRun.mode, difficulty: finalRun.difficulty, startedAt: finalRun.createdAt ?? null, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, pasteCount: summary.pasteCount, evaluation: finalRun.evaluation },
+          { state: 'completed', mode: finalRun.mode, difficulty: finalRun.difficulty, startedAt: finalRun.createdAt ?? null, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, pasteCount: summary.pasteCount, pastedWords: summary.pastedWords, responseWords: summary.responseWords, evaluation: finalRun.evaluation },
           { force: true },
         );
       }

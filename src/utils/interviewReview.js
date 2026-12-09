@@ -84,6 +84,8 @@ export function latestFinalInterviewEvaluations(progressRows) {
     const difficulty = Number(details.difficulty);
     const masteryScore = Number(details.masteryScore);
     const pasteCount = Number(details.pasteCount);
+    const pastedWords = Number(details.pastedWords);
+    const responseWords = Number(details.responseWords);
     return {
       userId: row.userId,
       createdAt: row.createdAt,
@@ -93,6 +95,9 @@ export function latestFinalInterviewEvaluations(progressRows) {
       // Overseer-only: how many times the learner pasted into the chat during the final run.
       // Legacy rows predate the field → null (unknown), rendered distinctly from a real 0.
       pasteCount: Number.isFinite(pasteCount) ? pasteCount : null,
+      // Words pasted vs. every word the learner sent in the run (rows before word tracking → null).
+      pastedWords: Number.isFinite(pastedWords) ? pastedWords : null,
+      responseWords: Number.isFinite(responseWords) ? responseWords : null,
       // Wall-clock time from starting the final run to completing it (includes breaks).
       elapsedSeconds: finalRunElapsedSeconds(row, rowsByUser.get(row.userId)),
     };

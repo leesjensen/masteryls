@@ -2,6 +2,7 @@ import React from 'react';
 import { ClipboardPaste } from 'lucide-react';
 import Markdown from '../Markdown';
 import { browserDraftStorage, clearChatDraft, readChatDraft, writeChatDraft } from '../../utils/chatDraft';
+import { countWords, pastedWordsLabel } from '../../utils/pasteStats';
 
 export default function ChatPanel({
   messages = [],
@@ -23,10 +24,10 @@ export default function ChatPanel({
   const [input, setInput] = React.useState(() => readChatDraft(browserDraftStorage(), persistKey)?.text || '');
   const inputRef = React.useRef(null);
   const messageListRef = React.useRef(null);
-  // Count paste events that compose the current message. Threaded to onSend so the stored
-  // message can be annotated — the learner never sees this, but an overseer observing the
+  // Tally paste events (and the words they inserted) that compose the current message. Threaded to
+  // onSend as `{ pasteCount, pastedWords }` so the stored message can be annotated — the learner never sees this, but an overseer observing the
   // topic does (revealPaste below). Reset after each send and when the box is emptied.
-  const pasteCountRef = React.useRef(readChatDraft(browserDraftStorage(), persistKey)?.pasteCount || 0);
+  const pasteRef = React.useRef(pasteTallyFrom(readChatDraft(browserDraftStorage(), persistKey)));
   const onInputChangeRef = React.useRef(onInputChange);
   onInputChangeRef.current = onInputChange;
 
@@ -43,13 +44,13 @@ export default function ChatPanel({
       return;
     }
     const text = draft?.text || '';
-    pasteCountRef.current = draft?.pasteCount || 0;
+    pasteRef.current = pasteTallyFrom(draft);
     setInput(text);
     onInputChangeRef.current?.(text);
   }, [persistKey]);
 
   function saveDraft(text) {
-    writeChatDraft(browserDraftStorage(), persistKey, { text, pasteCount: pasteCountRef.current });
+    writeChatDraft(browserDraftStorage(), persistKey, { text, ...pasteRef.current });
   }
 
   // Only a root/editor/mentor *observing* this learner's topic sees the paste annotation; the
@@ -69,12 +70,12 @@ export default function ChatPanel({
   async function handleSend() {
     const text = input.trim();
     if (!text || sending || readOnly) return;
-    const pasteCount = pasteCountRef.current;
-    pasteCountRef.current = 0;
+    const pasteTally = pasteRef.current;
+    pasteRef.current = pasteTallyFrom(null);
     setInput('');
     onInputChange?.('');
     if (inputRef.current) inputRef.current.style.height = 'auto';
-    await onSend(text, { pasteCount });
+    await onSend(text, pasteTally);
     // Clear the saved draft only once the send resolved, so a failed send leaves it recoverable.
     clearChatDraft(browserDraftStorage(), persistKey);
     inputRef.current?.focus();
@@ -82,7 +83,7 @@ export default function ChatPanel({
 
   function handleChange(e) {
     // Clearing the box drops any paste that was deleted rather than sent.
-    if (e.target.value === '') pasteCountRef.current = 0;
+    if (e.target.value === '') pasteRef.current = pasteTallyFrom(null);
     setInput(e.target.value);
     saveDraft(e.target.value);
     onInputChange?.(e.target.value);
@@ -97,13 +98,14 @@ export default function ChatPanel({
         {messages.map((m, i) => {
           const pasteCount = Number(m.pasteCount) || 0;
           const flagPaste = revealPaste && m.role === 'user' && pasteCount > 0;
+          const pastedShare = flagPaste ? pastedWordsLabel(m.pastedWords, countWords(m.text)) : '';
           return (
             <div key={m.id || i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div className="max-w-[80%]">
                 {flagPaste && (
                   <div className="mb-1 flex justify-end">
                     <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800" title="This response included pasted content (visible to overseers only)">
-                      <ClipboardPaste size={11} /> Pasted{pasteCount > 1 ? ` ×${pasteCount}` : ''}
+                      <ClipboardPaste size={11} /> Pasted{pasteCount > 1 ? ` ×${pasteCount}` : ''}{pastedShare ? ` · ${pastedShare}` : ''}
                     </span>
                   </div>
                 )}
@@ -148,7 +150,10 @@ export default function ChatPanel({
               ref={inputRef}
               value={input}
               onChange={handleChange}
-              onPaste={() => { pasteCountRef.current += 1; }}
+              onPaste={(e) => {
+                const pasted = e.clipboardData?.getData('text') || '';
+                pasteRef.current = { pasteCount: pasteRef.current.pasteCount + 1, pastedWords: pasteRef.current.pastedWords + countWords(pasted) };
+              }}
               onFocus={(e) => {
                 // Size a restored multi-line draft to its content.
                 e.target.style.height = 'auto';
@@ -182,4 +187,9 @@ export default function ChatPanel({
       )}
     </div>
   );
+}
+
+// The paste tally for the message being composed (threaded to onSend as `{ pasteCount, pastedWords }`).
+function pasteTallyFrom(source) {
+  return { pasteCount: Number(source?.pasteCount) || 0, pastedWords: Number(source?.pastedWords) || 0 };
 }

@@ -109,3 +109,12 @@ test('latestFinalInterviewEvaluations yields null total time when the start is u
   const [entry] = latestFinalInterviewEvaluations([{ userId: 'u1', createdAt: '2026-12-01T10:00:00Z', details: { mode: 'final', interviewState: 'completed', evaluation: {} } }]);
   assert.equal(entry.elapsedSeconds, null);
 });
+
+test('latestFinalInterviewEvaluations carries pasted/response word counts, null for older rows', () => {
+  const [withWords] = latestFinalInterviewEvaluations([finalRow({ details: { mode: 'final', interviewState: 'completed', evaluation: {}, pasteCount: 2, pastedWords: 120, responseWords: 400 } })]);
+  assert.equal(withWords.pastedWords, 120);
+  assert.equal(withWords.responseWords, 400);
+  const [older] = latestFinalInterviewEvaluations([finalRow({ details: { mode: 'final', interviewState: 'completed', evaluation: {}, pasteCount: 2 } })]);
+  assert.equal(older.pastedWords, null);
+  assert.equal(older.responseWords, null);
+});

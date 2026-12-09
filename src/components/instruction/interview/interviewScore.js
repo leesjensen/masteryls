@@ -2,6 +2,7 @@
 // computed where progress/mastery is recorded (no React) as is shown in InterviewEvaluation.
 
 import { calculateAttributeScore, calculateDimensionScore, scoreToRatingLevel } from '../dra/draScore.js';
+import { summarizeMessagePastes } from '../../../utils/pasteStats.js';
 
 /**
  * Computes the overall 0-100 assessment score from an interview evaluation.
@@ -79,7 +80,7 @@ export function summarizeInterviewRun(run, difficulty) {
     level: scored ? scored.level : null,
     sessionsCompleted,
     totalSessions,
-    pasteCount: countRunPastes(run),
+    ...summarizeRunPastes(run),
   };
 }
 
@@ -90,16 +91,16 @@ export function summarizeInterviewRun(run, difficulty) {
  * learner.
  */
 export function countRunPastes(run) {
+  return summarizeRunPastes(run).pasteCount;
+}
+
+/**
+ * Paste totals for a whole run: `{ pasteCount, pastedWords, responseWords }` (pasted words vs. every
+ * word the learner sent), via the shared `summarizeMessagePastes`. Overseer-only, like countRunPastes.
+ */
+export function summarizeRunPastes(run) {
   const sessions = Array.isArray(run?.sessions) ? run.sessions : [];
-  return sessions.reduce(
-    (runTotal, session) =>
-      runTotal +
-      (Array.isArray(session?.messages) ? session.messages : []).reduce(
-        (sessionTotal, message) => sessionTotal + (message?.role === 'user' ? Number(message.pasteCount) || 0 : 0),
-        0,
-      ),
-    0,
-  );
+  return summarizeMessagePastes(sessions.flatMap((session) => (Array.isArray(session?.messages) ? session.messages : [])));
 }
 
 /**

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countRunPastes, summarizeInterviewRun, selectInterviewRunToRestore } from './interviewScore.js';
+import { countRunPastes, summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore } from './interviewScore.js';
 
 test('countRunPastes sums user-message pasteCount across all sessions', () => {
   const run = {
@@ -49,4 +49,17 @@ test('selectInterviewRunToRestore falls back sensibly and tolerates empty state'
   assert.equal(selectInterviewRunToRestore({ practiceRuns: [{ runId: 'p1' }], selectedPracticeRunId: 'p1' }, { observing: true })?.runId, 'p1');
   assert.equal(selectInterviewRunToRestore(undefined), null);
   assert.equal(selectInterviewRunToRestore({ practiceRuns: [], finalRun: null }, { observing: true }), null);
+});
+
+test('summarizeRunPastes totals pasted words against every word the learner sent', () => {
+  const run = {
+    sessions: [
+      { messages: [{ role: 'user', text: 'one two three four', pasteCount: 1, pastedWords: 3 }, { role: 'model', text: 'ignored words here' }] },
+      { messages: [{ role: 'user', text: 'five six' }] },
+    ],
+  };
+  assert.deepEqual(summarizeRunPastes(run), { pasteCount: 1, pastedWords: 3, responseWords: 6 });
+  const summary = summarizeInterviewRun(run, 3);
+  assert.equal(summary.pastedWords, 3);
+  assert.equal(summary.responseWords, 6);
 });
