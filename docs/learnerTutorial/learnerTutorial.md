@@ -130,7 +130,7 @@ Content may include:
 
 Some topics are standard reading topics, while others are special topic types such as schedules, embedded content, projects, or exams.
 
-DRA and Interview topics are interactive assessments with their own learner workspaces. Authors may provide practice mode and a final assessment; follow the instructions shown in the topic. For an Interview final, the author may also provide final instructions that appear when you start the final — read them and confirm you understand before the final begins.
+DRA and Interview topics are interactive assessments with their own learner workspaces. Authors may provide practice mode and a final assessment; follow the instructions shown in the topic. For an Interview final, the author may also provide final instructions that appear when you start the final — read them and confirm you understand before the final begins. A response you've started typing but haven't sent is saved in your browser, so it's still there if you switch tabs (for example, to reread the scenario), reload the page, or close the browser and come back later on the same device. It's cleared once you send it.
 
 ## 7. Using the Discussion and Notes Panel
 

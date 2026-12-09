@@ -1,6 +1,7 @@
 import React from 'react';
 import { ClipboardPaste } from 'lucide-react';
 import Markdown from '../Markdown';
+import { browserDraftStorage, clearChatDraft, readChatDraft, writeChatDraft } from '../../utils/chatDraft';
 
 export default function ChatPanel({
   messages = [],
@@ -13,14 +14,43 @@ export default function ChatPanel({
   banner = null,
   onInputChange,
   footer = null,
+  // Optional storage key (see utils/chatDraft.chatDraftKey). When set, the unsent message is kept in
+  // localStorage so it survives the panel unmounting (tab switches), reloads, and closing the browser.
+  draftKey = null,
 }) {
-  const [input, setInput] = React.useState('');
+  // Never persist/restore while an overseer is observing — the draft belongs to the learner's browser.
+  const persistKey = learningSession?.observeMode ? null : draftKey;
+  const [input, setInput] = React.useState(() => readChatDraft(browserDraftStorage(), persistKey)?.text || '');
   const inputRef = React.useRef(null);
   const messageListRef = React.useRef(null);
   // Count paste events that compose the current message. Threaded to onSend so the stored
   // message can be annotated — the learner never sees this, but an overseer observing the
   // topic does (revealPaste below). Reset after each send and when the box is emptied.
-  const pasteCountRef = React.useRef(0);
+  const pasteCountRef = React.useRef(readChatDraft(browserDraftStorage(), persistKey)?.pasteCount || 0);
+  const onInputChangeRef = React.useRef(onInputChange);
+  onInputChangeRef.current = onInputChange;
+
+  // Load the draft for the current key: on mount (so the parent learns the restored text) and when the
+  // key changes (e.g. a new interview run). The first render already seeded state from storage.
+  const loadedKeyRef = React.useRef(undefined);
+  React.useEffect(() => {
+    const isFirstLoad = loadedKeyRef.current === undefined;
+    if (!isFirstLoad && loadedKeyRef.current === persistKey) return;
+    loadedKeyRef.current = persistKey;
+    const draft = readChatDraft(browserDraftStorage(), persistKey);
+    if (isFirstLoad) {
+      if (draft?.text) onInputChangeRef.current?.(draft.text);
+      return;
+    }
+    const text = draft?.text || '';
+    pasteCountRef.current = draft?.pasteCount || 0;
+    setInput(text);
+    onInputChangeRef.current?.(text);
+  }, [persistKey]);
+
+  function saveDraft(text) {
+    writeChatDraft(browserDraftStorage(), persistKey, { text, pasteCount: pasteCountRef.current });
+  }
 
   // Only a root/editor/mentor *observing* this learner's topic sees the paste annotation; the
   // learner's own session has no observeMode, so they never see any signifier.
@@ -45,6 +75,8 @@ export default function ChatPanel({
     onInputChange?.('');
     if (inputRef.current) inputRef.current.style.height = 'auto';
     await onSend(text, { pasteCount });
+    // Clear the saved draft only once the send resolved, so a failed send leaves it recoverable.
+    clearChatDraft(browserDraftStorage(), persistKey);
     inputRef.current?.focus();
   }
 
@@ -52,6 +84,7 @@ export default function ChatPanel({
     // Clearing the box drops any paste that was deleted rather than sent.
     if (e.target.value === '') pasteCountRef.current = 0;
     setInput(e.target.value);
+    saveDraft(e.target.value);
     onInputChange?.(e.target.value);
   }
 
@@ -116,6 +149,11 @@ export default function ChatPanel({
               value={input}
               onChange={handleChange}
               onPaste={() => { pasteCountRef.current += 1; }}
+              onFocus={(e) => {
+                // Size a restored multi-line draft to its content.
+                e.target.style.height = 'auto';
+                e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();

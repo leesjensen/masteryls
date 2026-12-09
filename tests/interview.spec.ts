@@ -478,3 +478,34 @@ test('interview: the evaluation review filters by term, defaulting to the curren
   await expect(page.getByText('1 of 1')).toBeVisible();
   await expect(page.getByText('Sally', { exact: true })).toBeVisible();
 });
+
+test('interview: an unsent response survives switching tabs and is cleared once sent', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: false }));
+  installInterviewGemini(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'Start practice interview' }).click();
+  await page.getByRole('button', { name: 'Interview', exact: true }).click();
+  await expect(page.getByText('Tell me about yourself.')).toBeVisible();
+
+  const responseBox = page.getByPlaceholder('Type your response…');
+  await responseBox.fill('I build backend services and');
+
+  // Viewing the scenario unmounts the chat; coming back must restore the half-written response.
+  await page.getByRole('button', { name: 'Scenario', exact: true }).click();
+  await expect(responseBox).toHaveCount(0);
+  await page.getByRole('button', { name: 'Interview', exact: true }).click();
+  await expect(responseBox).toHaveValue('I build backend services and');
+
+  // The draft is kept in localStorage so it would also survive a reload / closed browser.
+  const storedDraft = async () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('masteryls:chatDraft:')).map((k) => JSON.parse(localStorage.getItem(k) || '{}').text));
+  expect(await storedDraft()).toEqual(['I build backend services and']);
+
+  await responseBox.fill('I build backend services and APIs.');
+  await responseBox.press('Enter');
+  await expect(page.getByText('I build backend services and APIs.')).toBeVisible();
+  await expect(responseBox).toHaveValue('');
+  await expect.poll(storedDraft).toEqual([]);
+});

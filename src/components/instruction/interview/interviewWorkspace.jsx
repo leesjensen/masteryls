@@ -3,6 +3,7 @@ import { BadgeCheck, Circle, CircleDashed, UserRound } from 'lucide-react';
 import { generateId } from '../../../utils/utils';
 import Spinner from '../../Spinner';
 import ChatPanel from '../../shared/ChatPanel';
+import { chatDraftKey } from '../../../utils/chatDraft';
 import { summarizeInterviewRun } from './interviewScore';
 
 function SessionSidebar({ sessions = [], currentIndex = -1, selectedIndex = -1, allInterviewers = [], onSelect, isRunComplete = false, onSelectCompletion }) {
@@ -367,6 +368,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
           placeholder="Type your response…"
           emptyText="The interview is starting…"
           footer={chatFooter}
+          draftKey={run?.runId ? chatDraftKey({ enrollmentId: learningSession?.enrollment?.id, topicId: learningSession?.topic?.id, scope: `${run.runId}:${currentSessionIndex}` }) : null}
         />
       </div>
     </>

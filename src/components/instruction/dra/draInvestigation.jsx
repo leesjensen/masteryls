@@ -2,6 +2,7 @@ import React from 'react';
 import { Blocks, Briefcase, Check, Database, FileText, Map, Server, UserRound } from 'lucide-react';
 import DraMobilePicker from './DraMobilePicker';
 import ChatPanel from '../../shared/ChatPanel';
+import { chatDraftKey } from '../../../utils/chatDraft';
 
 const resourceTypeOrder = {
   person: 0,
@@ -339,6 +340,7 @@ export default function DraInvestigation({
           placeholder={`Ask ${selectedTarget?.name || ''}…`}
           emptyText={`Ask ${selectedTarget?.name || 'a stakeholder'} a question to begin.`}
           onInputChange={setDraftInput}
+          draftKey={chatDraftKey({ enrollmentId: learningSession?.enrollment?.id, topicId: learningSession?.topic?.id, scope: 'investigation' })}
           banner={draftPrimaryTarget?.type === 'stakeholder' ? (
             <div className={`mb-2 rounded-md border px-3 py-2 text-xs ${draftPrimaryTarget.key === selectedKey ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
               Addressing <span className="font-semibold">{draftPrimaryTarget.name}</span>
