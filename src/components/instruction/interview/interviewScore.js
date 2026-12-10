@@ -3,11 +3,14 @@
 
 import { calculateAttributeScore, calculateDimensionScore, scoreToRatingLevel } from '../dra/draScore.js';
 import { summarizeMessagePastes } from '../../../utils/pasteStats.js';
+import { applyCoverage, readCoverage } from '../../../utils/assessmentCoverage.js';
 
 /**
  * Computes the overall 0-100 assessment score from an interview evaluation.
  * Sessions are the primary driver; Character (Competency + Disposition) scales how much of
- * the session score counts.
+ * the session score counts. When the evaluation carries a `coverage` stamp (a final that ended
+ * before every session was done — see withInterviewCoverage), each unfinished session counts as
+ * 0 in the session average.
  *
  * @returns {null | { rawScore: number, score: number, level: string, sessions, competency, disposition, characterScore: number, processMultiplier: number }}
  */
@@ -15,7 +18,7 @@ export function computeInterviewScore(evaluation, difficulty = 3) {
   if (!evaluation) return null;
 
   const rawSessions = evaluation.sessions || [];
-  const sessionAttrs = rawSessions.map((s) => ({
+  const evaluatedAttrs = rawSessions.map((s) => ({
     name: s.title || s.sessionId || 'Session',
     summary: s.summary || '',
     rating: s.rating || 'Beginning',
@@ -23,7 +26,8 @@ export function computeInterviewScore(evaluation, difficulty = 3) {
     calculation: calculateAttributeScore(s, 'Beginning', difficulty),
   }));
 
-  const sessionScore = sessionAttrs.length > 0 ? sessionAttrs.reduce((sum, s) => sum + s.calculation.supportedScore, 0) / sessionAttrs.length : 0;
+  const coverage = readCoverage(evaluation);
+  const { attributes: sessionAttrs, score: sessionScore } = applyCoverage(evaluatedAttrs, coverage);
 
   const sessionEvidence = sessionAttrs.reduce(
     (acc, s) => {
@@ -37,7 +41,9 @@ export function computeInterviewScore(evaluation, difficulty = 3) {
   const sessions = {
     score: sessionScore,
     displayedLevel: scoreToRatingLevel(sessionScore),
-    summary: `${rawSessions.length} interview session${rawSessions.length !== 1 ? 's' : ''} evaluated`,
+    summary: coverage
+      ? `${coverage.total - coverage.notCompleted.length} of ${coverage.total} interview sessions completed; unfinished sessions count as 0`
+      : `${rawSessions.length} interview session${rawSessions.length !== 1 ? 's' : ''} evaluated`,
     attributes: sessionAttrs,
     evidenceStats: sessionEvidence,
   };
@@ -48,7 +54,32 @@ export function computeInterviewScore(evaluation, difficulty = 3) {
   const processMultiplier = 0.5 + 0.5 * (characterScore / 100);
   const rawScore = sessionScore * processMultiplier;
 
-  return { rawScore, score: Math.round(rawScore), level: scoreToRatingLevel(rawScore), sessions, competency, disposition, characterScore, processMultiplier };
+  return { rawScore, score: Math.round(rawScore), level: scoreToRatingLevel(rawScore), sessions, competency, disposition, characterScore, processMultiplier, coverage };
+}
+
+/**
+ * Stamps a completing FINAL run's evaluation with the sessions the learner never got to, so
+ * computeInterviewScore counts them as 0. `evaluatedSessions` are the sessions sent to the
+ * evaluator (sessionsForEvaluation); everything else in the run — pending, skipped after the
+ * interviewer ended it, or left before answering — is "not completed". Practice runs and runs
+ * with every session evaluated are returned unchanged (no stamp).
+ */
+export function withInterviewCoverage(evaluation, run, evaluatedSessions) {
+  if (!evaluation || run?.mode !== 'final') return evaluation;
+  const sessions = Array.isArray(run?.sessions) ? run.sessions : [];
+  if (sessions.length === 0) return evaluation;
+  const evaluatedIds = new Set((evaluatedSessions || []).map((s) => s?.sessionId));
+  const notCompleted = sessions.flatMap((s, i) => (evaluatedIds.has(s?.sessionId) ? [] : [s?.title || `Session ${i + 1}`]));
+  const { coverage: _previous, ...rest } = evaluation;
+  if (notCompleted.length === 0) return rest;
+  return { ...rest, coverage: { total: sessions.length, notCompleted } };
+}
+
+/** Before completing a final: how many of its sessions would count, for the confirm dialog. */
+export function interviewCompletionGap(run) {
+  const sessions = Array.isArray(run?.sessions) ? run.sessions : [];
+  const counted = sessionsForEvaluation(sessions, { includeInProgress: true }).length;
+  return { total: sessions.length, unfinished: Math.max(0, sessions.length - counted) };
 }
 
 /**

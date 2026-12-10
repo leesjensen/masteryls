@@ -4,6 +4,7 @@ import { DimensionCard, getRatingTone, formatWholeNumber } from '../../shared/Ev
 import { scoreToRatingLevel } from '../dra/draScore';
 import { computeInterviewScore } from './interviewScore';
 import { formatDurationShort } from '../../../utils/metricsRange';
+import { coverageLabel } from '../../../utils/assessmentCoverage';
 
 const CONCERN_STYLES = {
   Minor: { badge: 'bg-yellow-100 text-yellow-800 border-yellow-300', row: 'border-yellow-200 bg-yellow-50' },
@@ -78,7 +79,7 @@ export default function InterviewEvaluation({ evaluation, difficulty = 3, comple
   const result = computeInterviewScore(evaluation, difficulty);
   if (!result) return null;
 
-  const { sessions, competency, disposition, characterScore, processMultiplier, rawScore, level } = result;
+  const { sessions, competency, disposition, characterScore, processMultiplier, rawScore, level, coverage } = result;
   const concerns = evaluation.concerns || [];
   const overallTone = getRatingTone(level);
 
@@ -104,6 +105,12 @@ export default function InterviewEvaluation({ evaluation, difficulty = 3, comple
                 {elapsedSeconds != null && (
                   <span title="Time from starting the interview to completing it (includes any breaks)"> · Total time {formatDurationShort(elapsedSeconds)}</span>
                 )}
+              </div>
+            )}
+            {coverage && (
+              <div className="mt-2 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="assessment-coverage-notice">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                <span>Ended early: {coverageLabel(coverage, 'session')} completed. Each unfinished session counts as 0 toward the session score.</span>
               </div>
             )}
             <div className="mt-2 text-sm text-gray-600">Sessions are the main driver of the score. Character reflects Competency and Disposition, and determines how much of the session score counts.</div>

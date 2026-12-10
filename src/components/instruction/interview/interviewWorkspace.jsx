@@ -5,7 +5,7 @@ import Spinner from '../../Spinner';
 import ChatPanel from '../../shared/ChatPanel';
 import { chatDraftKey } from '../../../utils/chatDraft';
 import { messagePasteFields } from '../../../utils/pasteStats';
-import { summarizeInterviewRun } from './interviewScore';
+import { summarizeInterviewRun, withInterviewCoverage } from './interviewScore';
 
 function SessionSidebar({ sessions = [], currentIndex = -1, selectedIndex = -1, allInterviewers = [], onSelect, isRunComplete = false, onSelectCompletion }) {
   const interviewerMap = React.useMemo(() => {
@@ -235,7 +235,8 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
         );
         finalRun = { ...finalRun, evaluation };
         if (isLastSession || result?.interviewTerminated) {
-          finalRun = { ...finalRun, completedAt: Date.now() };
+          // Sessions skipped because the interviewer ended the interview count as 0 in a final.
+          finalRun = { ...finalRun, evaluation: withInterviewCoverage(evaluation, finalRun, completedSessions), completedAt: Date.now() };
         }
       }
 

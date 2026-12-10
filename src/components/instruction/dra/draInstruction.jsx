@@ -1,7 +1,7 @@
 import React from 'react';
 import Markdown from '../../Markdown';
 import { parseDraMarkdown } from '../../../utils/draMarkdown';
-import { summarizeDraRun } from './draScore';
+import { summarizeDraRun, withDraCoverage, draCompletionGap } from './draScore';
 import { messagePasteFields } from '../../../utils/pasteStats';
 import DraInvestigation from './draInvestigation';
 import DraEvaluation from './draEvaluation';
@@ -887,7 +887,8 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
       } catch {
         // Fall back to the most recent evaluation if the final scoring call fails.
       }
-      const completedDetails = { ...details, evaluation, state: 'completed', completedAt: new Date().toISOString() };
+      // A final completed with unfinished stages scores those stages as 0.
+      const completedDetails = { ...details, evaluation: withDraCoverage(evaluation, details), state: 'completed', completedAt: new Date().toISOString() };
       await autoSaveDetails(completedDetails, { forceProgressRow: true });
       selectTab('evaluation');
     } finally {
@@ -898,6 +899,8 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
   const canPractice = params.practiceMode;
   const canFinal = params.finalMode;
   const locked = details.mode === 'final';
+  // Stages a final would be scored without if completed now (warned in the confirm dialog).
+  const completionGap = draCompletionGap(details);
   const hasScenario = details.state === 'inProgress' || details.state === 'completed';
   const showCoaching = details.state === 'inProgress' && !locked;
   const showEvaluation = (details.state === 'inProgress' && !locked) || details.state === 'completed';
@@ -1395,7 +1398,12 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
         title="Complete assessment"
         confirmed={confirmedCompleteAssessment}
         confirmButtonText="Complete"
-        message={locked ? 'Are you sure you want to complete the final assessment? Your work will be scored and locked, and you will not be able to make further changes.' : 'Are you sure you want to complete this practice assessment? A final evaluation will be generated for this scenario.'}
+        danger={Boolean(locked && completionGap.unfinished)}
+        message={
+          locked
+            ? `${completionGap.unfinished ? `You have not completed ${completionGap.unfinished} of the ${completionGap.total} stages. Each unfinished stage counts as 0, which will significantly lower your score. ` : ''}Are you sure you want to complete the final assessment? Your work will be scored and locked, and you will not be able to make further changes.`
+            : 'Are you sure you want to complete this practice assessment? A final evaluation will be generated for this scenario.'
+        }
       />
     </div>
   );

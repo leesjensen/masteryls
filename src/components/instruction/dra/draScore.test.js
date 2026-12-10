@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { computeDraScore, countDraItemsCompleted, summarizeDraRun, DRA_ITEM_CHAR_THRESHOLD } from './draScore.js';
+import { computeDraScore, countDraItemsCompleted, summarizeDraRun, DRA_ITEM_CHAR_THRESHOLD, withDraCoverage, draCompletionGap } from './draScore.js';
 
 function dimension(rating, attributes) {
   return { rating, attributes };
@@ -54,4 +54,36 @@ test('summarizeDraRun rolls up score and items for a run', () => {
   assert.equal(summary.totalItems, 3);
   assert.equal(summary.itemsCompleted, 2);
   assert.equal(summary.score, null); // no evaluation yet
+});
+
+function exemplaryEvaluation() {
+  const strong = [{ detail: 'a', polarity: 'positive', impact: 'strong' }, { detail: 'b', polarity: 'positive', impact: 'strong' }, { detail: 'c', polarity: 'positive', impact: 'strong' }];
+  const attrs = (names) => names.map((name) => ({ name, rating: 'Exemplary', evidence: strong }));
+  return {
+    process: dimension('Exemplary', attrs(['Understand', 'Investigate', 'Plan', 'Propose', 'Evaluate', 'Reflect'])),
+    competency: dimension('Exemplary', attrs(['Communication'])),
+    disposition: dimension('Exemplary', attrs(['Curiosity'])),
+  };
+}
+
+test('withDraCoverage stamps only a final with unfinished stages, and those stages score 0', () => {
+  const full = 'x'.repeat(DRA_ITEM_CHAR_THRESHOLD + 1);
+  const finalDetails = { mode: 'final', stageNotes: { Understand: full, Investigate: full, Plan: '# Plan\n\n' } };
+  const evaluation = exemplaryEvaluation();
+
+  assert.equal(withDraCoverage(evaluation, { ...finalDetails, mode: 'practice' }), evaluation, 'practice is never penalized');
+  const stamped = withDraCoverage(evaluation, finalDetails);
+  assert.deepEqual(stamped.coverage, { total: 6, notCompleted: ['Plan', 'Propose', 'Evaluate', 'Reflect'] });
+
+  const unpenalized = computeDraScore(evaluation, 3);
+  const penalized = computeDraScore(stamped, 3);
+  assert.equal(unpenalized.score, 100);
+  assert.equal(Math.round(penalized.process.score), 33, '2 of 6 stages count');
+  assert.equal(penalized.score, 33);
+  assert.equal(penalized.process.attributes.filter((a) => a.notCompleted).length, 4);
+  assert.match(penalized.process.summary, /2 of 6 stages completed/);
+  assert.deepEqual(draCompletionGap(finalDetails), { total: 6, unfinished: 4 });
+
+  const allDone = Object.fromEntries(['Understand', 'Investigate', 'Plan', 'Propose', 'Evaluate', 'Reflect'].map((s) => [s, full]));
+  assert.equal(withDraCoverage(stamped, { mode: 'final', stageNotes: allDone }).coverage, undefined, 'a finished final carries no stamp');
 });

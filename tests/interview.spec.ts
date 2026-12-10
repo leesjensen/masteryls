@@ -161,6 +161,47 @@ test('interview final assessment completion posts a non-autograded suggestion to
   expect(payload.feedback).toContain('Overall');
 });
 
+test('interview final ended after the first session warns first and scores the unfinished sessions as 0', async ({ page }) => {
+  const gradebookCalls: any[] = [];
+  const threeSessions = {
+    ...SCENARIO,
+    sessions: [
+      { title: 'Recruiter Screen', objective: 'Assess communication', interviewerKeys: ['recruiter'], targetQuestionCount: 3 },
+      { title: 'Technical Deep Dive', objective: 'Assess depth', interviewerKeys: ['recruiter'], targetQuestionCount: 3 },
+      { title: 'Hiring Manager', objective: 'Assess fit', interviewerKeys: ['recruiter'], targetQuestionCount: 3 },
+    ],
+  };
+
+  await initBasicCourse({ page, courseJsonOverride: interviewCourseOverride() });
+  installGradebookRoute(page, gradebookCalls);
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: false, finalMode: true }));
+  installInterviewGemini(page, threeSessions);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'Start final interview' }).click();
+  await page.getByRole('button', { name: 'Interview', exact: true }).click();
+  await expect(page.getByText('Tell me about yourself.')).toBeVisible();
+  const responseBox = page.getByPlaceholder('Type your response…');
+  await responseBox.fill('I build backend services.');
+  await responseBox.press('Enter');
+  await expect(page.getByText('I build backend services.')).toBeVisible();
+
+  // Leaving after the first session warns that the other two will count as 0.
+  await page.getByRole('button', { name: 'Complete assessment' }).click();
+  const confirmDialog = page.getByRole('dialog');
+  await expect(confirmDialog.getByText(/not finished 2 of the 3 interview sessions/)).toBeVisible();
+  await confirmDialog.getByRole('button', { name: 'Complete', exact: true }).click();
+
+  await expect(page.getByTestId('assessment-coverage-notice')).toContainText('1 of 3 sessions completed');
+  // The evaluator only rated the first session; averaged over all three the overall score drops
+  // from 20 to 7, and Canvas gets the penalized score.
+  await expect(page.getByText('7 / 100')).toBeVisible();
+  await expect.poll(() => gradebookCalls.length).toBe(1);
+  expect(gradebookCalls[0].feedback).toContain('Overall: 7/100');
+  expect(gradebookCalls[0].percentCorrect).toBe(7);
+});
+
 test('interview final with author instructions requires acknowledgment before starting', async ({ page }) => {
   await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
   installInterviewRoutes(page, interviewMarkdown({ practiceMode: false, finalMode: true, finalInstructions: 'Complete the final **in one sitting**.' }));

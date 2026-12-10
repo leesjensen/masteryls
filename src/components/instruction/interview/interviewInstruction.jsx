@@ -12,7 +12,7 @@ import Spinner from '../../Spinner';
 import ConfirmDialog from '../../../hooks/confirmDialog.jsx';
 import FinalInstructionsDialog from './finalInstructionsDialog';
 import { generateId } from '../../../utils/utils';
-import { summarizeInterviewRun, selectInterviewRunToRestore, sessionsForEvaluation } from './interviewScore';
+import { summarizeInterviewRun, selectInterviewRunToRestore, sessionsForEvaluation, withInterviewCoverage, interviewCompletionGap } from './interviewScore';
 
 function formatRunDate(value) {
   if (!value) return '';
@@ -133,6 +133,8 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   const runInProgress = run && !run.completedAt;
   const runComplete = run && Boolean(run.completedAt);
   const locked = run?.mode === 'final';
+  // Sessions a final would be scored without if completed now (warned in the confirm dialog).
+  const completionGap = interviewCompletionGap(run);
   // Tracks completion of the final run independent of which run is currently being viewed
   // (fullState.finalRun, not the local `run`) - reviewing a past practice run, or reloading
   // the page, must not make "start a new run" reappear once the final has been completed.
@@ -272,13 +274,14 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
     setBusyAction('completeRun');
     try {
       let evaluation = run.evaluation;
+      const evaluatedSessions = sessionsForEvaluation(run.sessions, { includeInProgress: true });
       try {
-        const evaluatedSessions = sessionsForEvaluation(run.sessions, { includeInProgress: true });
         evaluation = await courseOps.getInterviewEvaluation(run.scenario, evaluatedSessions, run.interviewers, run.difficulty, run.evaluation);
       } catch {
         // fall back to existing evaluation
       }
-      const completedRun = { ...run, evaluation, completedAt: Date.now() };
+      // A final ended before every session was done scores the unfinished sessions as 0.
+      const completedRun = { ...run, evaluation: withInterviewCoverage(evaluation, run, evaluatedSessions), completedAt: Date.now() };
       await persistRun(completedRun);
       setRun(completedRun);
       const summary = summarizeInterviewRun(completedRun, completedRun.difficulty);
@@ -733,7 +736,12 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
         title="Complete assessment"
         confirmed={confirmedCompleteRun}
         confirmButtonText="Complete"
-        message={locked ? 'Are you sure you want to complete the final assessment? Your work will be scored and locked, and you will not be able to make further changes.' : 'Are you sure you want to complete this practice assessment? A final evaluation will be generated for this run.'}
+        danger={Boolean(locked && completionGap.unfinished)}
+        message={
+          locked
+            ? `${completionGap.unfinished ? `You have not finished ${completionGap.unfinished} of the ${completionGap.total} interview sessions. Each unfinished session counts as 0, which will significantly lower your score. ` : ''}Are you sure you want to complete the final assessment? Your work will be scored and locked, and you will not be able to make further changes.`
+            : 'Are you sure you want to complete this practice assessment? A final evaluation will be generated for this run.'
+        }
       />
     </div>
   );

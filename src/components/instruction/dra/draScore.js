@@ -1,6 +1,9 @@
 // Pure scoring for a Disciplinary Reasoning Assessment. Extracted from DraEvaluation so
 // the same 0-100 score can be computed where progress/mastery is recorded (no React).
 
+import { applyCoverage, readCoverage } from '../../../utils/assessmentCoverage.js';
+import { getDraStageNames, normalizeDraProcessAttributeName } from '../../../utils/draStages.js';
+
 export const RATING_LEVELS = ['Beginning', 'Emerging', 'Developing', 'Proficient', 'Exemplary'];
 export const RATING_BASE_SCORES = {
   Beginning: 0,
@@ -162,7 +165,8 @@ export function calculateDimensionScore(dimension, difficulty) {
 export function computeDraScore(evaluation, difficulty = 3) {
   if (!evaluation) return null;
 
-  const process = calculateDimensionScore(evaluation.process, difficulty);
+  const coverage = readCoverage(evaluation);
+  const process = applyProcessCoverage(calculateDimensionScore(evaluation.process, difficulty), coverage);
   const competency = calculateDimensionScore(evaluation.competency, difficulty);
   const disposition = calculateDimensionScore(evaluation.disposition, difficulty);
   const characterScore = (competency.score + disposition.score) / 2;
@@ -179,7 +183,56 @@ export function computeDraScore(evaluation, difficulty = 3) {
     disposition,
     characterScore,
     processMultiplier,
+    coverage,
   };
+}
+
+/**
+ * A final with a `coverage` stamp (stages the learner never wrote up — see withDraCoverage)
+ * scores each unfinished stage's Process attribute as 0, averaged over every stage.
+ */
+function applyProcessCoverage(process, coverage) {
+  if (!coverage) return process;
+  const completedShare = (coverage.total - coverage.notCompleted.length) / coverage.total;
+  if (process.attributes.length === 0) {
+    const score = process.score * completedShare;
+    return { ...process, score, displayedLevel: scoreToRatingLevel(score) };
+  }
+  const { attributes, score } = applyCoverage(process.attributes, coverage, { normalizeName: normalizeDraProcessAttributeName });
+  const done = coverage.total - coverage.notCompleted.length;
+  return {
+    ...process,
+    attributes,
+    score,
+    displayedLevel: scoreToRatingLevel(score),
+    summary: `${done} of ${coverage.total} stages completed; unfinished stages count as 0.${process.summary ? ` ${process.summary}` : ''}`,
+  };
+}
+
+/** Stages whose notes don't pass the "completed" threshold (the same rule as itemsCompleted). */
+function unfinishedDraStages(stageNotes = {}) {
+  return getDraStageNames().filter((stage) => {
+    const value = stageNotes?.[stage];
+    return !(typeof value === 'string' && value.trim().length > DRA_ITEM_CHAR_THRESHOLD);
+  });
+}
+
+/**
+ * Stamps a completing FINAL scenario's evaluation with the stages the learner never completed
+ * (notes at or under DRA_ITEM_CHAR_THRESHOLD), so computeDraScore counts them as 0. Practice
+ * scenarios and finals with every stage done are returned unchanged (no stamp).
+ */
+export function withDraCoverage(evaluation, details) {
+  if (!evaluation || details?.mode !== 'final') return evaluation;
+  const notCompleted = unfinishedDraStages(details?.stageNotes);
+  const { coverage: _previous, ...rest } = evaluation;
+  if (notCompleted.length === 0) return rest;
+  return { ...rest, coverage: { total: getDraStageNames().length, notCompleted } };
+}
+
+/** Before completing a final: how many stages would count as unfinished, for the confirm dialog. */
+export function draCompletionGap(details) {
+  return { total: getDraStageNames().length, unfinished: unfinishedDraStages(details?.stageNotes).length };
 }
 
 /**

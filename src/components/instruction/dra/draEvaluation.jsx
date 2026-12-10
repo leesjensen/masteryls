@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { computeDraScore, scoreToRatingLevel } from './draScore';
 import { getRatingTone, formatWholeNumber, DimensionCard } from '../../shared/EvaluationDimension';
+import { coverageLabel } from '../../../utils/assessmentCoverage';
 
 const CONCERN_STYLES = {
   Minor: { badge: 'bg-yellow-100 text-yellow-800 border-yellow-300', row: 'border-yellow-200 bg-yellow-50' },
@@ -90,7 +91,7 @@ export default function DraEvaluation({ evaluation, difficulty = 3 }) {
   if (!evaluation) return null;
 
   const concerns = evaluation.concerns || [];
-  const { process, competency, disposition, characterScore, processMultiplier, rawScore: rawFinalScore, level: overallLevelFromTotal } = computeDraScore(evaluation, difficulty);
+  const { process, competency, disposition, characterScore, processMultiplier, rawScore: rawFinalScore, level: overallLevelFromTotal, coverage } = computeDraScore(evaluation, difficulty);
   const overallTone = getRatingTone(overallLevelFromTotal);
   const totalEvidence = [process, competency, disposition].reduce((sum, dimension) => sum + dimension.evidenceStats.count, 0);
   const totalPositiveSupport = [process, competency, disposition].reduce((sum, dimension) => sum + dimension.evidenceStats.positiveSupport, 0);
@@ -108,6 +109,12 @@ export default function DraEvaluation({ evaluation, difficulty = 3 }) {
               <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${overallTone.chip}`}>{overallLevelFromTotal}</span>
               <span className="rounded-full border border-gray-300 bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700">Difficulty {difficulty}</span>
             </div>
+            {coverage && (
+              <div className="mt-2 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="assessment-coverage-notice">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                <span>Ended early: {coverageLabel(coverage, 'stage')} completed. Each unfinished stage counts as 0 toward the Process score.</span>
+              </div>
+            )}
             <div className="mt-2 text-sm text-gray-600">Process is the main driver of the score. Character reflects Competency and Disposition, and determines how much of the Process score counts.</div>
           </div>
         </div>

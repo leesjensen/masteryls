@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countRunPastes, summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore, sessionsForEvaluation } from './interviewScore.js';
+import { countRunPastes, summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore, sessionsForEvaluation, computeInterviewScore, withInterviewCoverage, interviewCompletionGap, formatInterviewFeedbackForCanvas } from './interviewScore.js';
 
 test('countRunPastes sums user-message pasteCount across all sessions', () => {
   const run = {
@@ -88,4 +88,50 @@ test('summarizeRunPastes totals pasted words against every word the learner sent
   const summary = summarizeInterviewRun(run, 3);
   assert.equal(summary.pastedWords, 3);
   assert.equal(summary.responseWords, 6);
+});
+
+function strongEvaluation(sessionTitles) {
+  const strong = [{ detail: 'a', polarity: 'positive', impact: 'strong' }, { detail: 'b', polarity: 'positive', impact: 'strong' }, { detail: 'c', polarity: 'positive', impact: 'strong' }];
+  return {
+    sessions: sessionTitles.map((title) => ({ sessionId: title, rating: 'Exemplary', evidence: strong })),
+    competency: { rating: 'Exemplary', attributes: [{ name: 'Communication', rating: 'Exemplary', evidence: strong }] },
+    disposition: { rating: 'Exemplary', attributes: [{ name: 'Curiosity', rating: 'Exemplary', evidence: strong }] },
+  };
+}
+
+test('a final ended after one of four sessions scores the unfinished sessions as 0', () => {
+  const sessions = [
+    { sessionId: 's0', title: 'Screen', state: 'completed', messages: [{ role: 'user', text: 'hi' }] },
+    { sessionId: 's1', title: 'Technical', state: 'inProgress', messages: [] },
+    { sessionId: 's2', title: 'Team', state: 'pending', messages: [] },
+    { sessionId: 's3', title: 'Hiring manager', state: 'pending', messages: [] },
+  ];
+  const run = { mode: 'final', sessions };
+  const evaluated = sessionsForEvaluation(sessions, { includeInProgress: true });
+  const evaluation = strongEvaluation(['Screen']);
+
+  assert.equal(computeInterviewScore(evaluation, 3).score, 100, 'unstamped: averages only evaluated sessions');
+  const stamped = withInterviewCoverage(evaluation, run, evaluated);
+  assert.deepEqual(stamped.coverage, { total: 4, notCompleted: ['Technical', 'Team', 'Hiring manager'] });
+  const scored = computeInterviewScore(stamped, 3);
+  assert.equal(scored.score, 25);
+  assert.equal(scored.sessions.attributes.length, 4);
+  assert.match(scored.sessions.summary, /1 of 4 interview sessions completed/);
+  assert.equal(summarizeInterviewRun({ ...run, evaluation: stamped }, 3).score, 25, 'mastery uses the penalized score');
+  assert.match(formatInterviewFeedbackForCanvas(stamped, 3), /Overall: 25\/100/, 'Canvas feedback uses the penalized score');
+  assert.deepEqual(interviewCompletionGap(run), { total: 4, unfinished: 3 });
+});
+
+test('withInterviewCoverage leaves practice runs and fully evaluated finals unstamped', () => {
+  const sessions = [{ sessionId: 's0', title: 'Screen', state: 'completed' }, { sessionId: 's1', title: 'Team', state: 'pending' }];
+  const evaluation = strongEvaluation(['Screen']);
+  assert.equal(withInterviewCoverage(evaluation, { mode: 'practice', sessions }, [sessions[0]]), evaluation);
+  assert.equal(withInterviewCoverage({ ...evaluation, coverage: { total: 2, notCompleted: ['Team'] } }, { mode: 'final', sessions }, sessions).coverage, undefined);
+  assert.equal(withInterviewCoverage(null, { mode: 'final', sessions }, []), null);
+});
+
+test('an evaluation that dropped an evaluated session still averages over every session', () => {
+  // e.g. the completion re-evaluation failed and the earlier evaluation (1 session) was kept
+  const stamped = { ...strongEvaluation(['Screen']), coverage: { total: 4, notCompleted: ['Team', 'Hiring manager'] } };
+  assert.equal(computeInterviewScore(stamped, 3).score, 25);
 });

@@ -528,12 +528,16 @@ test('dra final assessment completion posts a non-autograded suggestion to canva
   await expect(page.getByRole('button', { name: 'Complete assessment' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Complete assessment' }).click();
+  // Completing a final with no stages written up warns that they will all count as 0.
+  await expect(page.getByRole('dialog').getByText(/not completed 6 of the 6 stages/)).toBeVisible();
   await page.getByRole('button', { name: 'Complete', exact: true }).click();
   await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
+  await expect(page.getByTestId('assessment-coverage-notice')).toContainText('0 of 6 stages completed');
 
   await expect.poll(() => gradebookCalls.length).toBe(1);
   const payload = gradebookCalls[0];
   expect(payload.topicType).toBe('dra');
+  expect(payload.percentCorrect).toBe(0);
   expect(payload.autoGrade).toBe(false);
   expect(payload.canvasAssignmentId).toBe(555);
   expect(payload.pointsPossible).toBe(100);
