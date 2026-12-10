@@ -911,8 +911,19 @@ grant execute on function public.pulse_progress_evidence(uuid, timestamptz, time
 -- and optional section/learner filter, scoped to one course. Only per-topic aggregates cross the wire,
 -- never the raw rows (which can run to tens of thousands).
 -- Overseers (root/editor/mentor) may view any learner/section; a non-overseer is forced to their own
--- rows (and cannot section-filter). Course staff's own activity is excluded from roster-wide totals
--- so instructor browsing does not inflate them (consistent with pulse_progress_evidence).
+-- rows (and cannot section-filter). All course members count toward the totals, staff included.
+--
+-- Performance (fixed statement timeouts): the earlier version filtered a learner by `progress.userId`
+-- (no index) and asked for three types with one `type in (...)`, which none of the per-type partial
+-- indexes match, so Postgres walked every progress row in the course through progressCatalogTopicIdx
+-- (56k rows removed by filter to return 5; 4s warm, >8s cold → 57014). Now:
+--   * a learner/section filter is resolved to the matching enrollment ids up front and applied as
+--     `"enrollmentId" = any(...)`, which progressEnrollmentTypeIdx ("enrollmentId", type) serves;
+--   * each type is aggregated by its own query with a literal `type = '…'`, matching its partial
+--     index (progressInstructionViewIdx / progressQuizSubmitIdx / progressVideoLinkViewIdx);
+--   * the time range is a plain bound (null → ±infinity) so it is an index range condition;
+--   * the query runs via EXECUTE so it is planned for each call's actual scope, never as a cached
+--     generic plan that has to cover both the course-wide and the single-learner case.
 create or replace function public.topic_views_evidence(
   p_catalog_id uuid,
   p_start_at timestamptz,
@@ -927,6 +938,10 @@ set search_path = public
 as $$
 declare
   v_overseer boolean;
+  v_start timestamptz := coalesce(p_start_at, '-infinity'::timestamptz);
+  v_end timestamptz := coalesce(p_end_at, 'infinity'::timestamptz);
+  v_enrollment_ids uuid[];
+  v_scope text;
   v_topics jsonb := '[]'::jsonb;
   v_total bigint := 0;
   v_total_seconds bigint := 0;
@@ -948,67 +963,70 @@ begin
     raise exception 'Section does not belong to this course';
   end if;
 
+  -- A learner or section filter becomes a short list of enrollment ids (a learner has one enrollment
+  -- per course; a section has its roster), so only those learners' rows are read.
+  if p_learner_id is not null or p_section_id is not null then
+    select coalesce(array_agg(e.id), '{}'::uuid[]) into v_enrollment_ids
+    from public.enrollment e
+    where e."catalogId" = p_catalog_id
+      and (p_learner_id is null or e."learnerId" = p_learner_id)
+      and (p_section_id is null or e."sectionId" = p_section_id);
+    v_scope := 'p."enrollmentId" = any($4)';
+  else
+    v_scope := 'true';
+  end if;
+
   -- `count` = number of VIEWS (one row per visit; continuation rows are excluded), `seconds` = active
   -- time (continuations included), `interactionsCompleted` = unique learner/interaction pairs with at
   -- least one quizSubmit (so retries do not increase the count), and `videoViews` = number of external
   -- video-link opens in that topic (one row per click; no watch time is known).
-  select
-    coalesce(jsonb_agg(jsonb_build_object(
-      'topicId', t."topicId",
-      'count', t.c,
-      'seconds', t.secs,
-      'interactionsCompleted', t.interactions_completed,
-      'videoViews', t.video_views
-    ) order by t.c desc, t.secs desc, t."topicId"), '[]'::jsonb),
-    coalesce(sum(t.c), 0),
-    coalesce(sum(t.secs), 0),
-    coalesce(sum(t.interactions_completed), 0),
-    coalesce(sum(t.video_views), 0)
-    into v_topics, v_total, v_total_seconds, v_total_interactions, v_total_videos
-  from (
-    with scoped_progress as (
-      select p.*
-    from public.progress p
-    where p."catalogId" = p_catalog_id
-        and p.type in ('instructionView', 'quizSubmit', 'videoLinkView')
-        and p."topicId" is not null
-        -- All course members count toward these engagement metrics, course staff (editors/mentors)
-        -- included: an overseer's own topic views, interaction completions, and video opens are part
-        -- of the roster-wide totals, not just a single-learner drill-down.
-        and (p_start_at is null or p."createdAt" >= p_start_at)
-        and (p_end_at is null or p."createdAt" <= p_end_at)
-        and (p_learner_id is null or p."userId" = p_learner_id)
-        and (p_section_id is null or exists (
-          select 1 from public.enrollment e
-          where e.id = p."enrollmentId" and e."sectionId" = p_section_id
-        ))
-    ), views_by_topic as (
-      select "topicId",
-        count(*) filter (where coalesce((details->>'continuation')::boolean, false) = false) as c,
-        sum(coalesce(duration, 0)) as secs
-      from scoped_progress
-      where type = 'instructionView'
-      group by "topicId"
+  execute format($q$
+    with views_by_topic as (
+      select p."topicId",
+        count(*) filter (where coalesce((p.details->>'continuation')::boolean, false) = false) as c,
+        sum(coalesce(p.duration, 0)) as secs
+      from public.progress p
+      where p."catalogId" = $1 and p.type = 'instructionView' and p."topicId" is not null
+        and p."createdAt" >= $2 and p."createdAt" <= $3 and %1$s
+      group by p."topicId"
     ), interactions_by_topic as (
-      select "topicId", count(distinct ("userId", "interactionId")) as completed
-      from scoped_progress
-      where type = 'quizSubmit' and "interactionId" is not null
-      group by "topicId"
+      select p."topicId", count(distinct (p."userId", p."interactionId")) as completed
+      from public.progress p
+      where p."catalogId" = $1 and p.type = 'quizSubmit' and p."topicId" is not null and p."interactionId" is not null
+        and p."createdAt" >= $2 and p."createdAt" <= $3 and %1$s
+      group by p."topicId"
     ), videos_by_topic as (
-      select "topicId", count(*) as video_views
-      from scoped_progress
-      where type = 'videoLinkView'
-      group by "topicId"
+      select p."topicId", count(*) as video_views
+      from public.progress p
+      where p."catalogId" = $1 and p.type = 'videoLinkView' and p."topicId" is not null
+        and p."createdAt" >= $2 and p."createdAt" <= $3 and %1$s
+      group by p."topicId"
+    ), t as (
+      select coalesce(v."topicId", i."topicId", vid."topicId") as "topicId",
+        coalesce(v.c, 0) as c,
+        coalesce(v.secs, 0) as secs,
+        coalesce(i.completed, 0) as interactions_completed,
+        coalesce(vid.video_views, 0) as video_views
+      from views_by_topic v
+      full outer join interactions_by_topic i on i."topicId" = v."topicId"
+      full outer join videos_by_topic vid on vid."topicId" = coalesce(v."topicId", i."topicId")
     )
-    select coalesce(v."topicId", i."topicId", vid."topicId") as "topicId",
-      coalesce(v.c, 0) as c,
-      coalesce(v.secs, 0) as secs,
-      coalesce(i.completed, 0) as interactions_completed,
-      coalesce(vid.video_views, 0) as video_views
-    from views_by_topic v
-    full outer join interactions_by_topic i on i."topicId" = v."topicId"
-    full outer join videos_by_topic vid on vid."topicId" = coalesce(v."topicId", i."topicId")
-  ) t;
+    select
+      coalesce(jsonb_agg(jsonb_build_object(
+        'topicId', t."topicId",
+        'count', t.c,
+        'seconds', t.secs,
+        'interactionsCompleted', t.interactions_completed,
+        'videoViews', t.video_views
+      ) order by t.c desc, t.secs desc, t."topicId"), '[]'::jsonb),
+      coalesce(sum(t.c), 0),
+      coalesce(sum(t.secs), 0),
+      coalesce(sum(t.interactions_completed), 0),
+      coalesce(sum(t.video_views), 0)
+    from t
+  $q$, v_scope)
+  into v_topics, v_total, v_total_seconds, v_total_interactions, v_total_videos
+  using p_catalog_id, v_start, v_end, v_enrollment_ids;
 
   return jsonb_build_object(
     'status', 'available',
