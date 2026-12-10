@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { initBasicCourse, navigateToCourse } from './testInit';
+import { initBasicCourse, navigateToCourse, installTopicStateStore } from './testInit';
 
 const DRA_REPO_PATH = 'instruction/reasoning-lab/reasoning-lab.md';
 
@@ -561,4 +561,44 @@ test('dra practice completion does not sync to canvasgradebook', async ({ page }
   // Give any (incorrect) async sync a moment to fire before asserting it never did.
   await page.waitForTimeout(300);
   expect(gradebookCalls.length).toBe(0);
+});
+
+test('dra in-progress final is restored after leaving the topic and coming back', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: draCourseOverride() });
+  installDraRoutes(page, draMarkdown({ practiceMode: true, finalMode: true }));
+  installScenarioGemini(page);
+  const store = installTopicStateStore(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Reasoning Lab').click();
+  await page.getByRole('button', { name: 'Start final assessment' }).click();
+  await page.locator('dialog:has-text("Once it begins the scenario is locked")').getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Tax System Modernization', exact: true })).toBeVisible();
+  await expect.poll(() => [...store.files.keys()].some((k) => k.endsWith('/scenarios.json'))).toBe(true);
+
+  // State is read straight from storage on return (no progress-row pre-check).
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Tax System Modernization', exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Reasoning Lab', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Tax System Modernization', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Complete assessment' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start final assessment' })).toHaveCount(0);
+});
+
+test('dra failed state read shows an error and never overwrites the saved scenarios', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: draCourseOverride() });
+  installDraRoutes(page, draMarkdown({ practiceMode: true, finalMode: true }));
+  installScenarioGemini(page);
+  const store = installTopicStateStore(page, { failReads: true });
+
+  await navigateToCourse(page);
+  await page.getByText('Reasoning Lab').click();
+
+  // The regression: a failed read fell back to an empty DRA whose start buttons then saved over
+  // the learner's stored scenarios (including a final).
+  await expect(page.getByRole('alert')).toContainText("This assessment couldn't be loaded");
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Generate scenario' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start final assessment' })).toHaveCount(0);
+  expect(store.uploads).toEqual([]);
 });

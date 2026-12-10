@@ -6,6 +6,7 @@ import { instrument, logAction, recordLogin, recordEnrollment, httpClass } from 
 import { deriveProgressSummary } from '../utils/progressSummary.js';
 import { describeTemplateGenerateError } from '../utils/gitHubErrors.js';
 import { listOfflineCourses } from '../utils/offlineCourseStore.js';
+import { isStorageNotFound } from '../utils/storageErrors.js';
 
 function isOffline() {
   return typeof navigator !== 'undefined' && !navigator.onLine;
@@ -1164,7 +1165,12 @@ class Service {
 
   private async topicStateDownload(path: string): Promise<any | null> {
     const { data, error } = await this.supabase.storage.from('dra-state').download(path);
-    if (error) return null;
+    // Only a missing file means "no state". Any other failure (network, auth, 5xx) must throw:
+    // treating it as empty let the next save overwrite the learner's stored runs.
+    if (error) {
+      if (isStorageNotFound(error)) return null;
+      throw new Error(error.message || 'Failed to read saved state');
+    }
     return JSON.parse(await (data as Blob).text());
   }
 

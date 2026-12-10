@@ -12,7 +12,7 @@ import Spinner from '../../Spinner';
 import ConfirmDialog from '../../../hooks/confirmDialog.jsx';
 import FinalInstructionsDialog from './finalInstructionsDialog';
 import { generateId } from '../../../utils/utils';
-import { summarizeInterviewRun, selectInterviewRunToRestore } from './interviewScore';
+import { summarizeInterviewRun, selectInterviewRunToRestore, sessionsForEvaluation } from './interviewScore';
 
 function formatRunDate(value) {
   if (!value) return '';
@@ -25,6 +25,10 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   const [run, setRun] = React.useState(null);
   const [fullState, setFullState] = React.useState(null);
   const [loadingState, setLoadingState] = React.useState(true);
+  // Set when the stored state couldn't be read. Nothing is rendered that could save in that
+  // case: saving over an unread state would drop the learner's existing runs.
+  const [loadError, setLoadError] = React.useState(false);
+  const [loadAttempt, setLoadAttempt] = React.useState(0);
   const [coaching, setCoaching] = React.useState(false);
   const [busyAction, setBusyAction] = React.useState(null);
 
@@ -91,6 +95,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
     // the previous enrollment never lingers while the observed learner's state loads.
     let cancelled = false;
     setLoadingState(true);
+    setLoadError(false);
     setRun(null);
     setFullState(null);
     prevRunIdRef.current = null;
@@ -109,9 +114,14 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       const savedTab = uiSettings?.[`interviewActiveTab_${topicId}`];
       if (savedTab) setActiveTab(savedTab);
       setLoadingState(false);
+    }).catch((err) => {
+      if (cancelled) return;
+      console.error('Failed to load interview state:', err);
+      setLoadError(true);
+      setLoadingState(false);
     });
     return () => { cancelled = true; };
-  }, [learningSession?.topic?.id, learningSession?.enrollment?.id]);
+  }, [learningSession?.topic?.id, learningSession?.enrollment?.id, loadAttempt]);
 
   React.useEffect(() => {
     if (run?.runId && run.runId !== prevRunIdRef.current) {
@@ -127,6 +137,10 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   // (fullState.finalRun, not the local `run`) - reviewing a past practice run, or reloading
   // the page, must not make "start a new run" reappear once the final has been completed.
   const finalCompleted = Boolean(fullState?.finalRun?.completedAt);
+  // A final can only ever be started once. Once one exists (finished or not) no "Start final
+  // interview" is offered — starting another replaced the in-progress final (fixed bug).
+  const finalStarted = Boolean(fullState?.finalRun);
+  const canStartFinal = canFinal && !finalStarted;
   const showCoaching = canPractice && runInProgress && run?.mode === 'practice';
   const practiceRuns = fullState?.practiceRuns || [];
   const finalRun = fullState?.finalRun || null;
@@ -169,6 +183,11 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   }
 
   async function startRun(mode, { instructionsAcknowledgedAt = null } = {}) {
+    // Never replace an existing final run; show it instead.
+    if (mode === 'final' && fullState?.finalRun) {
+      selectRun(fullState.finalRun);
+      return;
+    }
     setBusyAction(mode === 'final' ? 'startFinal' : 'startPractice');
     try {
       const scenarioData = await courseOps.generateInterviewScenario({
@@ -211,7 +230,8 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       const currentState = fullState || { practiceRuns: [], selectedPracticeRunId: null, finalRun: null };
       let updatedState;
       if (mode === 'final') {
-        updatedState = { ...currentState, finalRun: newRun };
+        // Clear the practice selection so a reload restores the final, not an old practice run.
+        updatedState = { ...currentState, finalRun: newRun, selectedPracticeRunId: null };
       } else {
         updatedState = { ...currentState, practiceRuns: [...(currentState.practiceRuns || []), newRun], selectedPracticeRunId: runId };
       }
@@ -253,8 +273,8 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
     try {
       let evaluation = run.evaluation;
       try {
-        const completedSessions = (run.sessions || []).filter((s) => s.state === 'completed');
-        evaluation = await courseOps.getInterviewEvaluation(run.scenario, completedSessions, run.interviewers, run.difficulty, run.evaluation);
+        const evaluatedSessions = sessionsForEvaluation(run.sessions, { includeInProgress: true });
+        evaluation = await courseOps.getInterviewEvaluation(run.scenario, evaluatedSessions, run.interviewers, run.difficulty, run.evaluation);
       } catch {
         // fall back to existing evaluation
       }
@@ -370,7 +390,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
                 {busyAction === 'startPractice' ? 'Generating…' : 'Start practice interview'}
               </button>
             )}
-            {canFinal && (
+            {canStartFinal && (
               <button disabled={busy} onClick={() => requestStartRun('final')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-60">
                 {busyAction === 'startFinal' && <Spinner />}
                 {busyAction === 'startFinal' ? 'Generating…' : 'Start final interview'}
@@ -417,7 +437,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
                   {busyAction === 'startPractice' ? 'Generating…' : 'New practice run'}
                 </button>
               )}
-              {canFinal && (
+              {canStartFinal && (
                 <button disabled={busy} onClick={() => requestStartRun('final')} className="inline-flex items-center gap-2 px-3 py-1 text-sm bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-60">
                   {busyAction === 'startFinal' && <Spinner />}
                   {busyAction === 'startFinal' ? 'Generating…' : 'Start final interview'}
@@ -474,7 +494,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
                         {busyAction === 'startPractice' ? 'Generating…' : 'Start practice interview'}
                       </button>
                     )}
-                    {canFinal && (
+                    {canStartFinal && (
                       <button disabled={busy} onClick={() => requestStartRun('final')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-60">
                         {busyAction === 'startFinal' && <Spinner />}
                         {busyAction === 'startFinal' ? 'Generating…' : 'Start final interview'}
@@ -655,6 +675,17 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
 
   if (loadingState) return null;
 
+  if (loadError) {
+    return (
+      <div className="not-prose p-4">
+        <div role="alert" className="rounded border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <p className="m-0">Your interview couldn't be loaded. Your work is safe — try again in a moment.</p>
+          <button type="button" onClick={() => setLoadAttempt((n) => n + 1)} className="mt-3 rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700">Try again</button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-full w-full min-h-0 overflow-hidden">
       <div className="px-4 pt-4 shrink-0">
@@ -679,6 +710,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
             busyAction={busyAction}
             setActiveTab={selectTab}
             finalCompleted={finalCompleted}
+            canStartFinal={canStartFinal}
           />
         </div>
       ) : (

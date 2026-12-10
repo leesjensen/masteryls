@@ -965,3 +965,35 @@ async function _register(page: any) {
 }
 
 export { initBasicCourse, navigateToDashboard, navigateToCourse, navigateToCourseNoLogin, navigateToProgress, register };
+
+// In-memory stand-in for the `dra-state` storage bucket so interview/DRA state survives the
+// component remounting (leaving the topic and coming back), like the real bucket does.
+// `failReads` makes every read fail with a server error instead of "not found".
+export function installTopicStateStore(page: any, { failReads = false } = {}) {
+  const files = new Map<string, string>();
+  const uploads: string[] = [];
+  page.context().route(/.*supabase\.co\/storage\/v1\/object\/(authenticated\/)?dra-state\/.*/, async (route: any) => {
+    const request = route.request();
+    const key = new URL(request.url()).pathname.replace(/^.*\/dra-state\//, '');
+    if (request.method() === 'GET') {
+      if (failReads) {
+        await route.fulfill({ status: 500, json: { statusCode: '500', error: 'internal', message: 'Internal Server Error' } });
+      } else if (files.has(key)) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: files.get(key) });
+      } else {
+        await route.fulfill({ status: 400, json: { statusCode: '404', error: 'not_found', message: 'Object not found' } });
+      }
+      return;
+    }
+    if (request.method() === 'POST' || request.method() === 'PUT') {
+      // supabase-js sends a Blob upload as multipart form data; keep just the JSON part.
+      const raw = request.postDataBuffer()?.toString('utf8') || '';
+      files.set(key, raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+      uploads.push(key);
+      await route.fulfill({ status: 200, json: { Key: key } });
+      return;
+    }
+    await route.fallback();
+  });
+  return { files, uploads };
+}

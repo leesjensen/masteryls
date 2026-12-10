@@ -332,6 +332,10 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
   const [markdown, setMarkdown] = React.useState(content || '');
   const [draState, setDraState] = React.useState(createEmptyDraState());
   const [loading, setLoading] = React.useState(true);
+  // Set when the stored state couldn't be read. Nothing that could save is rendered then: saving
+  // over an unread state would drop the learner's existing scenarios (including a final).
+  const [loadError, setLoadError] = React.useState(false);
+  const [loadAttempt, setLoadAttempt] = React.useState(0);
   const [busyAction, setBusyAction] = React.useState(null);
   const [saving, setSaving] = React.useState(false);
   const [isDirty, setIsDirty] = React.useState(false);
@@ -379,6 +383,7 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
     setSelectedTargetKey('');
     setSelectedListenerTargetKeys([]);
     setMobileInvestigationView('chat');
+    setLoadError(false);
     setLoading(true);
 
     async function loadState() {
@@ -419,12 +424,13 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
         }
       } catch (err) {
         console.error('Failed to load DRA state:', err);
+        setLoadError(true);
       } finally {
         setLoading(false);
       }
     }
     loadState();
-  }, [isPreview, user, learningSession?.enrollment?.id, topicId]);
+  }, [isPreview, user, learningSession?.enrollment?.id, topicId, loadAttempt]);
 
   const params = React.useMemo(() => parseDraMarkdown(markdown), [markdown]);
   const practiceScenarios = draState.practiceScenarios || [];
@@ -945,6 +951,17 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
   }, [selectedListenerTargetKeys, selectedTargetKey, stakeholderTargets, courseId, topicId]);
 
   if (loading) return <div />;
+
+  if (loadError) {
+    return (
+      <div className="not-prose p-4">
+        <div role="alert" className="rounded border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <p className="m-0">This assessment couldn't be loaded. Your work is safe — try again in a moment.</p>
+          <button type="button" onClick={() => setLoadAttempt((n) => n + 1)} className="mt-3 rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700">Try again</button>
+        </div>
+      </div>
+    );
+  }
 
   function openPracticeScenario(scenarioRunId) {
     const scenario = practiceScenarios.find((item) => item.scenarioRunId === scenarioRunId);

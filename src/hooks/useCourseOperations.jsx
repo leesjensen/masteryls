@@ -1665,13 +1665,14 @@ ${topicDescription || 'overview content placeholder'}`;
     return { details: { state: 'notStarted' } };
   }
 
+  // Reads storage directly: a missing file means "not started", and any other read failure throws
+  // (so the DRA shows a retry instead of an empty state that a later save would write over). The old
+  // `progress` pre-check was dropped because getProgress swallows errors, so a failed query read as
+  // "never started" too.
   async function getDraState() {
     if (learningSession?.enrollment && learningSession?.topic) {
-      const progress = await service.getProgress({ types: ['dra', 'draUpdate'], topicId: learningSession.topic.id, enrollmentId: learningSession.enrollment.id });
-      if (progress?.data?.length > 0) {
-        const state = await service.loadDraState(learningSession.enrollment.id, learningSession.topic.id);
-        if (state) return state;
-      }
+      const state = await service.loadDraState(learningSession.enrollment.id, learningSession.topic.id);
+      if (state) return state;
     }
     return { practiceScenarios: [], selectedPracticeScenarioId: null, finalScenario: null };
   }

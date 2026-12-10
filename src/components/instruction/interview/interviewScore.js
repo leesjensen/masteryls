@@ -52,8 +52,11 @@ export function computeInterviewScore(evaluation, difficulty = 3) {
 }
 
 /**
- * Picks which stored run to restore when an interview topic loads. A learner sees their
- * explicitly-selected practice run first, falling back to the final. An overseer who is
+ * Picks which stored run to restore when an interview topic loads. An **unfinished final**
+ * always wins: it is locked and must be finished, and restoring anything else hid it behind
+ * an old practice run whose "Start final interview" button then overwrote the in-progress
+ * final (a real bug — the learner's final appeared to "restart"). Otherwise a learner sees
+ * their explicitly-selected practice run first, falling back to the final. An overseer who is
  * *observing* arrived from that learner's final evaluation (the "All evaluations" Observe
  * handoff), so they see the final first, falling back to a practice run only if there is no
  * final. Returns null when the state holds no runs. Pure so the selection is unit-tested.
@@ -62,7 +65,20 @@ export function selectInterviewRunToRestore(state, { observing = false } = {}) {
   const practiceRuns = Array.isArray(state?.practiceRuns) ? state.practiceRuns : [];
   const selectedPractice = practiceRuns.find((run) => run?.runId === state?.selectedPracticeRunId) || null;
   const finalRun = state?.finalRun || null;
-  return observing ? (finalRun || selectedPractice || null) : (selectedPractice || finalRun || null);
+  if (observing || (finalRun && !finalRun.completedAt)) return finalRun || selectedPractice || null;
+  return selectedPractice || finalRun || null;
+}
+
+/**
+ * Sessions to send to the evaluator. Normally only completed sessions, but when the learner
+ * completes the run mid-session, the in-progress session's conversation is evaluated too as
+ * long as the learner answered in it — otherwise an early "Complete assessment" threw that
+ * transcript away and scored the run 0 with "no sessions conducted".
+ */
+export function sessionsForEvaluation(sessions, { includeInProgress = false } = {}) {
+  return (Array.isArray(sessions) ? sessions : []).filter(
+    (s) => s?.state === 'completed' || (includeInProgress && s?.state === 'inProgress' && (s.messages || []).some((m) => m?.role === 'user')),
+  );
 }
 
 /**

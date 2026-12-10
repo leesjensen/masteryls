@@ -89,7 +89,7 @@ function SessionSidebar({ sessions = [], currentIndex = -1, selectedIndex = -1, 
   );
 }
 
-export default function InterviewWorkspace({ courseOps, learningSession, user, params, run, setRun, persistRun, onStartRun, busyAction, setActiveTab, finalCompleted = false }) {
+export default function InterviewWorkspace({ courseOps, learningSession, user, params, run, setRun, persistRun, onStartRun, busyAction, setActiveTab, finalCompleted = false, canStartFinal = params?.finalMode }) {
   const [sending, setSending] = React.useState(false);
   const [openingPending, setOpeningPending] = React.useState(false);
   const [advancing, setAdvancing] = React.useState(false);
@@ -287,7 +287,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
               {busyAction === 'startPractice' ? 'Generating…' : 'Start practice interview'}
             </button>
           )}
-          {params.finalMode && (
+          {canStartFinal && (
             <button onClick={() => onStartRun('final')} disabled={busy} className="inline-flex items-center gap-2 px-4 py-1 bg-amber-600 text-white rounded text-sm hover:bg-amber-700 disabled:opacity-60">
               {busyAction === 'startFinal' && <Spinner className="border-amber-300 border-t-white" />}
               {busyAction === 'startFinal' ? 'Generating…' : 'Start final interview'}

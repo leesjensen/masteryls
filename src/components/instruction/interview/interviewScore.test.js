@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countRunPastes, summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore } from './interviewScore.js';
+import { countRunPastes, summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore, sessionsForEvaluation } from './interviewScore.js';
 
 test('countRunPastes sums user-message pasteCount across all sessions', () => {
   const run = {
@@ -34,9 +34,9 @@ test('selectInterviewRunToRestore: a learner sees their selected practice run, a
   const state = {
     practiceRuns: [{ runId: 'p1' }, { runId: 'p2' }],
     selectedPracticeRunId: 'p2',
-    finalRun: { runId: 'f1' },
+    finalRun: { runId: 'f1', completedAt: 1 },
   };
-  // Learner view: the explicitly-selected practice run wins.
+  // Learner view: once the final is finished, the explicitly-selected practice run wins.
   assert.equal(selectInterviewRunToRestore(state, { observing: false })?.runId, 'p2');
   // Observer view (the regression: observing must land on the learner's FINAL, not a practice run).
   assert.equal(selectInterviewRunToRestore(state, { observing: true })?.runId, 'f1');
@@ -49,6 +49,32 @@ test('selectInterviewRunToRestore falls back sensibly and tolerates empty state'
   assert.equal(selectInterviewRunToRestore({ practiceRuns: [{ runId: 'p1' }], selectedPracticeRunId: 'p1' }, { observing: true })?.runId, 'p1');
   assert.equal(selectInterviewRunToRestore(undefined), null);
   assert.equal(selectInterviewRunToRestore({ practiceRuns: [], finalRun: null }, { observing: true }), null);
+});
+
+test('selectInterviewRunToRestore restores an unfinished final over a selected practice run', () => {
+  // The regression: a learner with a final in progress and a stale practice selection was shown
+  // the completed practice run (with a "Start final interview" button that replaced the final).
+  const state = {
+    practiceRuns: [{ runId: 'p1', completedAt: 1 }],
+    selectedPracticeRunId: 'p1',
+    finalRun: { runId: 'f1', completedAt: null },
+  };
+  assert.equal(selectInterviewRunToRestore(state, { observing: false })?.runId, 'f1');
+  assert.equal(selectInterviewRunToRestore(state, { observing: true })?.runId, 'f1');
+});
+
+test('sessionsForEvaluation includes an answered in-progress session only when asked', () => {
+  const sessions = [
+    { sessionId: 'a', state: 'completed', messages: [] },
+    { sessionId: 'b', state: 'inProgress', messages: [{ role: 'model', text: 'Hi' }, { role: 'user', text: 'Hello' }] },
+    { sessionId: 'c', state: 'pending', messages: [] },
+  ];
+  assert.deepEqual(sessionsForEvaluation(sessions).map((s) => s.sessionId), ['a']);
+  assert.deepEqual(sessionsForEvaluation(sessions, { includeInProgress: true }).map((s) => s.sessionId), ['a', 'b']);
+  // An in-progress session the learner never answered is not evaluated.
+  const unanswered = [{ sessionId: 'x', state: 'inProgress', messages: [{ role: 'model', text: 'Hi' }] }];
+  assert.deepEqual(sessionsForEvaluation(unanswered, { includeInProgress: true }), []);
+  assert.deepEqual(sessionsForEvaluation(undefined), []);
 });
 
 test('summarizeRunPastes totals pasted words against every word the learner sent', () => {

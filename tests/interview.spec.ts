@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { initBasicCourse, navigateToCourse } from './testInit';
+import { initBasicCourse, navigateToCourse, installTopicStateStore } from './testInit';
 
 const INTERVIEW_REPO_PATH = 'instruction/mock-interview/mock-interview.md';
 
@@ -518,4 +518,58 @@ test('interview: an unsent response survives switching tabs and is cleared once 
   await expect(page.getByText('I build backend services and APIs.')).toBeVisible();
   await expect(responseBox).toHaveValue('');
   await expect.poll(storedDraft).toEqual([]);
+});
+
+test('interview: an in-progress final is restored after leaving the topic and cannot be restarted', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: true }));
+  installInterviewGemini(page);
+  const store = installTopicStateStore(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+
+  // A completed practice run, then a final that is still in progress.
+  await page.getByRole('button', { name: 'Start practice interview' }).click();
+  await page.getByRole('button', { name: 'Complete assessment' }).click();
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await page.getByRole('button', { name: 'Start final interview' }).click();
+  await expect(page.getByText('Final interview', { exact: true })).toBeVisible();
+  const finalRunFile = () => [...store.files.keys()].filter((k) => k.includes('interview-run-')).length;
+  await expect.poll(finalRunFile).toBe(2);
+
+  // Leave the topic and come back: the regression restored the completed practice run instead,
+  // whose "Start final interview" button then replaced the in-progress final.
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Mock Interview', exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Mock Interview', exact: true }).click();
+  await expect(page.getByText('Final interview', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Complete assessment' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start final interview' })).toHaveCount(0);
+
+  // Reviewing the old practice run must not offer to start another final either.
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await page.getByRole('button', { name: /^Backend Engineer Interview/ }).click();
+  await expect(page.getByRole('button', { name: 'Start final interview' })).toHaveCount(0);
+  const index = JSON.parse(store.files.get([...store.files.keys()].find((k) => k.endsWith('/interview.json'))!)!);
+  expect(index.finalRunId).toBeTruthy();
+  expect(index.selectedPracticeRunId).toBeNull();
+});
+
+test('interview: a failed state read shows an error and never overwrites the saved runs', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: true }));
+  installInterviewGemini(page);
+  const store = installTopicStateStore(page, { failReads: true });
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+
+  await expect(page.getByRole('alert')).toContainText("Your interview couldn't be loaded");
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start practice interview' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start final interview' })).toHaveCount(0);
+  expect(store.uploads).toEqual([]);
 });
