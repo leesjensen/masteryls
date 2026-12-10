@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  partialSubmissionNotice,
+  partialReviewNote,
+  urlExcerptWasTruncated,
   DEFAULT_AUDIENCE_LEVEL,
   resolveAudienceLevel,
   clampTail,
@@ -154,4 +157,31 @@ test('githubGradeContextFields sends only the fields that are present', () => {
   });
   const bare = githubGradeContextFields(buildInteractionAiContext({ course: { settings: {} }, topic: null }));
   assert.deepEqual(bare, { audienceLevel: 'University student' });
+});
+
+test('partialSubmissionNotice tells the model not to call omitted content missing', () => {
+  const notice = partialSubmissionNotice({ what: 'target page', reviewed: 'the first 50,000 of 80,000 characters', omitted: 'the remaining 30,000 characters' });
+  assert.match(notice, /partial submission/);
+  assert.match(notice, /the first 50,000 of 80,000 characters; the remaining 30,000 characters were not provided/);
+  assert.match(notice, /Do NOT report an expected section/);
+  assert.match(notice, /Tell the learner briefly/);
+  const quiet = partialSubmissionNotice({ what: 'target page', reviewed: 'the first 10 characters', tellLearner: false });
+  assert.doesNotMatch(quiet, /Tell the learner briefly/);
+  assert.match(quiet, /Do not mention that the submission was only partly reviewed/);
+  assert.equal(partialSubmissionNotice({}), '');
+});
+
+test('urlExcerptWasTruncated uses the server flag, else infers from a legacy 50,000-char cap', () => {
+  assert.equal(urlExcerptWasTruncated({ truncated: true, contentExcerpt: 'x' }), true);
+  assert.equal(urlExcerptWasTruncated({ truncated: false, contentExcerpt: 'x'.repeat(60000) }), false);
+  assert.equal(urlExcerptWasTruncated({ contentExcerpt: 'x'.repeat(50000) }), true);
+  assert.equal(urlExcerptWasTruncated({ contentExcerpt: 'x'.repeat(49999) }), false);
+  assert.equal(urlExcerptWasTruncated(null), false);
+});
+
+test('partialReviewNote states how much was reviewed', () => {
+  assert.match(partialReviewNote({ reviewedChars: 100000, totalChars: 183412 }), /only the first 100,000 of its 183,412 characters were reviewed/);
+  assert.match(partialReviewNote({ reviewedChars: 50000, totalChars: null }), /only the first 50,000 characters were reviewed/);
+  assert.match(partialReviewNote({}), /only part of it was reviewed/);
+  assert.match(partialReviewNote({ reviewedChars: 1, totalChars: 2 }), /^> \*\*Note:\*\*/);
 });

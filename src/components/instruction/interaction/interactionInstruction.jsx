@@ -655,6 +655,8 @@ export default function InteractionInstruction({ courseOps, learningSession, use
           urlPrompt: normalizedUrlPrompt,
           targetUrl: result?.targetUrl,
           fetchStatus: result?.fetchStatus,
+          // Set when the target page was too long and only its first part was reviewed.
+          ...(result?.partialReview ? { partialReview: result.partialReview } : {}),
           percentCorrect,
           feedback,
           syncGrade,

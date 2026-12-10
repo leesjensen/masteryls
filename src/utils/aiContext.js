@@ -24,6 +24,50 @@ export function resolveAudienceLevel(courseOrSettings) {
   return value || DEFAULT_AUDIENCE_LEVEL;
 }
 
+// Characters of a fetched target page (URL interactions) sent to the model — matches the urlvalidator
+// edge function's MAX_MAX_CHARS. It cuts longer pages and reports `truncated`; deployments that
+// predate that field cap at LEGACY_URL_CONTENT_MAX_CHARS and don't report it.
+export const URL_CONTENT_MAX_CHARS = 100000;
+export const LEGACY_URL_CONTENT_MAX_CHARS = 50000;
+
+/**
+ * Prompt guidance for when the model is shown only part of a learner's submission (a page cut to the
+ * character budget, repository files left out for size, …). Without it the model reports anything
+ * past the cut as "missing" and lowers the score for it. Returns '' when nothing was omitted.
+ *
+ * @param {{ what: string, reviewed: string, omitted: string }} parts — e.g. what: 'target page',
+ *   reviewed: 'the first 50,000 of 83,412 characters', omitted: 'the remaining 33,412 characters'.
+ */
+export function partialSubmissionNotice({ what, reviewed, omitted, tellLearner = true } = {}) {
+  if (!what || !reviewed) return '';
+  const learnerRule = tellLearner
+    ? `- Tell the learner briefly (one sentence) that only part of their submission could be reviewed because of its size, and name what wasn't reviewed if you can.`
+    : `- Do not mention that the submission was only partly reviewed — a note saying so is added to your feedback automatically.`;
+  return `IMPORTANT — partial submission: the ${what} was too large to review in full. You were given only ${reviewed}${omitted ? `; ${omitted} were not provided` : ''}.
+- Evaluate only the content you were given.
+- Do NOT report an expected section, item, or feature as missing, and do not lower the score for it, if it could plausibly be in the part you were not given. Score the criteria you can assess and treat the rest as not reviewed.
+${learnerRule}`;
+}
+
+/**
+ * The fixed learner-facing note appended to AI feedback when only part of a submission was reviewed
+ * (so the learner, overseers, and gradebook comment all see it regardless of what the model wrote).
+ */
+export function partialReviewNote({ reviewedChars, totalChars } = {}) {
+  const reviewed = Number(reviewedChars) || 0;
+  const total = Number(totalChars) || 0;
+  const fmt = (n) => n.toLocaleString('en-US');
+  const extent = total > reviewed && reviewed > 0 ? `only the first ${fmt(reviewed)} of its ${fmt(total)} characters were reviewed` : reviewed > 0 ? `only the first ${fmt(reviewed)} characters were reviewed` : 'only part of it was reviewed';
+  return `> **Note:** Your submission is longer than MasteryLS can review at once, so ${extent}. Anything after that point wasn't evaluated.`;
+}
+
+/** Whether a urlvalidator response was cut, inferring it for deployments that predate `truncated`. */
+export function urlExcerptWasTruncated(fetched, requestedMaxChars = URL_CONTENT_MAX_CHARS) {
+  if (typeof fetched?.truncated === 'boolean') return fetched.truncated;
+  const legacyCap = Math.min(requestedMaxChars, LEGACY_URL_CONTENT_MAX_CHARS);
+  return String(fetched?.contentExcerpt || '').length >= legacyCap;
+}
+
 /** Keeps the last `max` characters of text, marking that earlier text was omitted. */
 export function clampTail(text, max) {
   const source = String(text ?? '');

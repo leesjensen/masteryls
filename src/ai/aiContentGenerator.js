@@ -6,7 +6,7 @@ import { buildPulsePrompt } from '../utils/pulsePrompt.js';
 import { MERMAID_PROMPT_GUIDELINES } from '../utils/mermaidPromptGuidelines.js';
 import { INLINE_CODE_PROMPT_GUIDELINE, convertMathDelimitersToInlineCode } from '../utils/inlineCodeMarkdown.js';
 import { buildImagePromptText, IMAGE_STYLE_VISUAL } from '../utils/imagePrompt.js';
-import { DEFAULT_AUDIENCE_LEVEL, formatEditorContext, editorContextRequirements, formatInteractionContext, interactionContextRequirements, formatCourseContext, formatPreviousAttempt, clampTail, MAX_TOPIC_CONTEXT_CHARS } from '../utils/aiContext.js';
+import { DEFAULT_AUDIENCE_LEVEL, formatEditorContext, editorContextRequirements, formatInteractionContext, interactionContextRequirements, formatCourseContext, formatPreviousAttempt, clampTail, MAX_TOPIC_CONTEXT_CHARS, URL_CONTENT_MAX_CHARS, partialSubmissionNotice, partialReviewNote, urlExcerptWasTruncated } from '../utils/aiContext.js';
 
 /**
  * Generates a course structure in JSON format using AI, based on the provided title and description.
@@ -1665,7 +1665,7 @@ Requirements:
   const fetched = await service.makeUrlValidationRequest({
     url: targetUrl,
     includeContent: true,
-    maxChars: 12000,
+    maxChars: URL_CONTENT_MAX_CHARS,
     timeoutMs: 10000,
   });
 
@@ -1678,6 +1678,18 @@ Requirements:
       fetchStatus: fetched?.status,
     };
   }
+
+  const excerpt = fetched?.contentExcerpt || '';
+  const truncated = urlExcerptWasTruncated(fetched, URL_CONTENT_MAX_CHARS);
+  const totalChars = Number(fetched?.contentChars) || 0;
+  const partialNotice = truncated
+    ? partialSubmissionNotice({
+        what: 'target page',
+        reviewed: totalChars > excerpt.length ? `the first ${excerpt.length.toLocaleString('en-US')} of ${totalChars.toLocaleString('en-US')} characters of its text` : `the first ${excerpt.length.toLocaleString('en-US')} characters of its text`,
+        omitted: totalChars > excerpt.length ? `the remaining ${(totalChars - excerpt.length).toLocaleString('en-US')} characters` : 'the rest of the page',
+        tellLearner: false,
+      })
+    : '';
 
   const prompt = `You are an expert educational reviewer.
 Evaluate the learner submission using the grading criteria and the fetched target reference.
@@ -1696,14 +1708,16 @@ ${targetUrl}
 Fetched Target Title:
 ${fetched?.title || 'N/A'}
 
-Fetched Target Content Excerpt:
-${fetched?.contentExcerpt || ''}
-
+Fetched Target Content${truncated ? ' (partial — see notice below)' : ''}:
+[START OF TARGET CONTENT]
+${excerpt}
+[END OF TARGET CONTENT]
+${partialNotice ? `\n${partialNotice}\n` : ''}
 Requirements:
 - Start the response with json in the format: {"percentCorrect": XX}
 - Score 0-100 based on alignment with grading criteria and target reference
 - If grading criteria references checklist completion, count checked items, evaluate quality of described work for each checked item, and weight score by both completion and quality
-- If expected sections are missing, explain what is missing and reduce score accordingly
+- If expected sections are missing${truncated ? ' from the content you were given and could not be in the part that was not provided' : ''}, explain what is missing and reduce score accordingly
 - Address the student directly
 - Acknowledge strengths
 - Identify improvement areas clearly and constructively
@@ -1722,11 +1736,13 @@ Requirements:
     }
   }
 
+  const partialReview = truncated ? { reviewedChars: excerpt.length, totalChars: totalChars > excerpt.length ? totalChars : null } : null;
   return {
-    feedback,
+    feedback: partialReview ? `${String(feedback || '').trim()}\n\n${partialReviewNote(partialReview)}` : feedback,
     percentCorrect: feedbackData.percentCorrect ?? 100,
     targetUrl,
     fetchStatus: fetched?.status,
+    ...(partialReview ? { partialReview } : {}),
   };
 }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGithubGradeHandler, MAX_FILE_BYTES, MAX_TOTAL_BYTES, buildGeminiPrompt, readGradeContext } from './handler.js';
+import { createGithubGradeHandler, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_LISTED_OMITTED_FILES, buildGeminiPrompt, omittedFilesNotice, readGradeContext } from './handler.js';
 
 function createMockSupabase({ user }) {
   return {
@@ -286,4 +286,23 @@ test('githubgrade prompt omits the context section when no context is sent', () 
   const prompt = buildGeminiPrompt({ title: 't', body: 'b', gradingCriteria: 'c', owner: 'u', repo: 'r', branch: 'main', files: [], filesSkipped: 0, context: readGradeContext({}) });
   assert.doesNotMatch(prompt, /Audience level|TOPIC INSTRUCTION|Previous score|resubmission/);
   assert.equal(readGradeContext({ previousScore: -1 }).previousScore, null);
+});
+
+test('githubgrade prompt tells the model which files were omitted for size and not to call them missing', () => {
+  const prompt = buildGeminiPrompt({ title: 't', body: 'b', gradingCriteria: 'c', owner: 'u', repo: 'r', branch: 'main', files: [{ path: 'README.md', content: 'hi' }], filesSkipped: 3, omittedFiles: ['src/server.js', 'src/big.json'], context: readGradeContext({}) });
+  assert.match(prompt, /2 gradeable files were NOT included/);
+  assert.match(prompt, /- src\/server\.js/);
+  assert.match(prompt, /Do NOT report functionality as missing/);
+
+  const plain = buildGeminiPrompt({ title: 't', body: 'b', gradingCriteria: 'c', owner: 'u', repo: 'r', branch: 'main', files: [], filesSkipped: 0, context: readGradeContext({}) });
+  assert.doesNotMatch(plain, /partial submission/);
+});
+
+test('omittedFilesNotice caps the listed paths but reports the full count', () => {
+  const paths = Array.from({ length: MAX_LISTED_OMITTED_FILES + 5 }, (_, i) => `src/f${i}.js`);
+  const notice = omittedFilesNotice(paths);
+  assert.match(notice, new RegExp(`${paths.length} gradeable files`));
+  assert.match(notice, /…and 5 more/);
+  assert.doesNotMatch(notice, new RegExp(`f${MAX_LISTED_OMITTED_FILES + 1}\\.js`));
+  assert.equal(omittedFilesNotice([]), '');
 });

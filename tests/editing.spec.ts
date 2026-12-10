@@ -1246,7 +1246,10 @@ test('a pasted image commits to the CURRENT topic directory after in-app topic n
     document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   });
 
-  await page.getByLabel('File name').fill('pasted-shot.png');
+  // Wait for the dialog to finish pre-filling the pasted file's name before replacing it.
+  const fileNameInput = page.getByLabel('File name');
+  await expect(fileNameInput).toHaveValue(/clip/);
+  await fileNameInput.fill('pasted-shot.png');
   await page.getByRole('button', { name: 'Commit', exact: true }).last().click();
 
   await expect.poll(() => uploadedPaths.length).toBe(1);

@@ -133,6 +133,7 @@ Submit a direct URL to the page or document you want graded.
 - `validateUrl`: Optional boolean (`false` by default). When `true`, URL format/accessibility is validated on submit.
 - `urlPrompt`: Optional prompt used to transform the learner's submitted URL into a target URL before evaluation.
 - `gradingCriteria`: Optional text rubric for AI scoring. If no `gradingCriteria`: URL submissions receive standard submission handling (full credit behavior if URL is valid).
+  - The AI reviews up to the first 100,000 characters of the target page's text. Raw text/Markdown (such as a raw GitHub README) is used as-is, and HTML is converted to text that keeps headings, lists and checklist state (`[x]`/`[ ]`) while leaving out navigation, footers and scripts. A longer page is reviewed only in part. The feedback ends with a note saying how much was reviewed, and items that might be in the unreviewed part aren't marked as missing.
 - `syncGrade`: Optional boolean (`false` by default). When `true`, the ability to sync the grade to a linked gradebook is enabled and the **Submit to Gradebook** button is displayed. The grade is not synced until the user presses the button. Gradebook submission always includes a comment with generated feedback and suggested grade. If the course is not linked then the submission button is not displayed.
 - `autoGrade`: Optional boolean (`false` by default). If `syncGrade` is true then `autoGrade` controls how the grade is submitted to the linked gradebook.
   - `true`: Submit URL + comment + posted grade.

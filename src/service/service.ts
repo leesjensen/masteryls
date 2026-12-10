@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { extractGeminiText } from '../utils/geminiResponse.js';
 import config from '../../config';
 import { User, CatalogEntry, Enrollment, Role } from '../model';
 import { extractEdgeFunctionErrorMessage } from './edgeFunctionErrors';
@@ -1749,11 +1750,8 @@ class Service {
       throw new Error((data.error.message || 'Error from AI service').split('.')[0]);
     }
 
-    if (!data.candidates || !data.candidates[0] || !data.candidates[0].content || !data.candidates[0].content.parts || !data.candidates[0].content.parts[0]) {
-      throw new Error('Invalid response format from AI');
-    }
-
-    return data.candidates[0].content.parts[0].text;
+    // Throws a readable reason (recitation, safety, token limit, blocked prompt) when there's no text.
+    return extractGeminiText(data);
   }
 
   /**

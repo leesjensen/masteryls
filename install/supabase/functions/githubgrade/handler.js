@@ -41,9 +41,17 @@ function getExtension(path) {
   return basename.slice(dot + 1).toLowerCase();
 }
 
+// Max omitted-for-size paths named in the prompt (the count is always reported).
+export const MAX_LISTED_OMITTED_FILES = 25;
+
 function isAllowedPath(path, size) {
   if (typeof size !== 'number' || size <= 0) return false;
   if (size >= MAX_FILE_BYTES) return false;
+  return isGradeableType(path);
+}
+
+// A file of a gradeable type outside build/vendor folders, regardless of its size.
+function isGradeableType(path) {
   const lower = path.toLowerCase();
   for (const fragment of EXCLUDED_PATH_FRAGMENTS) {
     if (lower.startsWith(fragment) || lower.includes('/' + fragment)) return false;
@@ -96,7 +104,22 @@ function gradeContextRules(context = {}) {
   return rules.length ? `\n${rules.join('\n')}` : '';
 }
 
-export function buildGeminiPrompt({ title, body, gradingCriteria, owner, repo, branch, files, filesSkipped, context = {} }) {
+/**
+ * Prompt guidance when gradeable files were left out for size (too large on their own, or past the
+ * total byte budget). Without it the model reports their functionality as missing and scores it down.
+ */
+export function omittedFilesNotice(omittedFiles = []) {
+  if (!omittedFiles.length) return '';
+  const listed = omittedFiles.slice(0, MAX_LISTED_OMITTED_FILES).map((path) => `- ${path}`).join('\n');
+  const more = omittedFiles.length > MAX_LISTED_OMITTED_FILES ? `\n- …and ${omittedFiles.length - MAX_LISTED_OMITTED_FILES} more` : '';
+  return `IMPORTANT — partial submission: ${omittedFiles.length} gradeable file${omittedFiles.length === 1 ? ' was' : 's were'} NOT included because the repository is too large to review in full:
+${listed}${more}
+- Do NOT report functionality as missing, and do not lower the score for it, if it could plausibly be implemented in a file that was not included. Score the criteria you can assess from the included files.
+- In the Summary, tell the learner in one sentence that some files were not reviewed because of size.`;
+}
+
+export function buildGeminiPrompt({ title, body, gradingCriteria, owner, repo, branch, files, filesSkipped, omittedFiles = [], context = {} }) {
+  const omittedSection = omittedFilesNotice(omittedFiles);
   const fileSection = files.map((f) => `## ${f.path}\n${f.content}`).join('\n\n');
   const contextSection = formatGradeContext(context);
 
@@ -115,7 +138,7 @@ Files included: ${files.length} (skipped ${filesSkipped} for size or type).
 --- BEGIN FILES ---
 ${fileSection}
 --- END FILES ---
-
+${omittedSection ? `\n${omittedSection}\n` : ''}
 Grade the submission against the criteria and write feedback that the student can act on.
 
 Your feedback MUST be markdown-formatted with these sections, in order:
@@ -252,6 +275,11 @@ export function createGithubGradeHandler({ createSupabaseClientFromAuthHeader, g
       runningBytes += entry.size;
     }
     const filesSkipped = totalCandidates - selected.length;
+    // Gradeable-type files left out only because of size (per-file cap or the total budget).
+    const selectedPaths = new Set(selected.map((e) => e.path));
+    const omittedFiles = entries
+      .filter((e) => e?.type === 'blob' && typeof e?.path === 'string' && e.size > 0 && isGradeableType(e.path) && !selectedPaths.has(e.path))
+      .map((e) => e.path);
 
     if (selected.length === 0) {
       return jsonResponse({ ok: false, error: 'No gradeable files found in the repository (after applying type/size filters).' }, 200);
@@ -274,7 +302,7 @@ export function createGithubGradeHandler({ createSupabaseClientFromAuthHeader, g
       return jsonResponse({ ok: false, error: 'Unable to fetch any repository files.' }, 200);
     }
 
-    const prompt = buildGeminiPrompt({ title, body, gradingCriteria, owner, repo, branch, files: fetchedFiles, filesSkipped, context: readGradeContext(payload) });
+    const prompt = buildGeminiPrompt({ title, body, gradingCriteria, owner, repo, branch, files: fetchedFiles, filesSkipped, omittedFiles, context: readGradeContext(payload) });
 
     const geminiBody = {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],

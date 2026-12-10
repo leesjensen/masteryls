@@ -802,7 +802,54 @@ Simple **url submission** question
   await expect.poll(() => geminiCalls.length).toBe(1);
   await expect.poll(() => urlValidatorCalls.length).toBe(1);
   expect(urlValidatorCalls[0].url).toBe('https://raw.githubusercontent.com/byucsstudent/startup/main/README.md');
+  expect(urlValidatorCalls[0].maxChars).toBe(100000);
+  // A page that fit within the limit gets no partial-submission notice.
+  expect(geminiCalls[0].body.contents[0].parts[0].text).not.toContain('partial submission');
   await expect(page.getByText('Good progress. You included part of the expected deliverable checklist.')).toBeVisible();
+});
+
+test('interaction submission url tells the AI when the fetched page was truncated', async ({ page }) => {
+  const interactionMarkdown = `
+# Quiz
+\`\`\`masteryls
+{"id":"a1b2c3d4-e5f6-7890-1234-567890123461", "title":"URL submission", "type":"url-submission", "gradingCriteria":"- the content contains a section named HTML Deliverable" }
+Simple **url submission** question
+\`\`\`
+`;
+
+  const geminiPrompts: string[] = [];
+  await page.route(/.*supabase.co\/functions\/v1\/gemini(\?.+)?/, async (route: any) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+      return;
+    }
+    geminiPrompts.push((await route.request().postDataJSON()).body.contents[0].parts[0].text);
+    await route.fulfill({ status: 200, json: { candidates: [{ content: { parts: [{ text: '{"percentCorrect": 90}\nLooks good.' }], role: 'model' }, finishReason: 'STOP', index: 0 }] } });
+  });
+
+  await page.route(/.*supabase.co\/functions\/v1\/urlvalidator(?:\/)?(\?.+)?/, async (route: any) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+      return;
+    }
+    await route.fulfill({ status: 200, json: { ok: true, status: 200, title: 'Startup README', contentExcerpt: '# HTML Deliverable\n- [x] item 1', truncated: true, contentChars: 83412 } });
+  });
+
+  await initBasicCourse({ page, topicMarkdown: interactionMarkdown });
+  await navigateToCourse(page);
+  await page.getByText('topic 1').click();
+
+  const urlInput = page.locator('input[type="url"]');
+  await urlInput.fill('https://raw.githubusercontent.com/byucsstudent/startup/main/README.md');
+  await page.getByRole('button', { name: 'Submit URL' }).click();
+
+  await expect.poll(() => geminiPrompts.length).toBe(1);
+  expect(geminiPrompts[0]).toContain('IMPORTANT — partial submission');
+  expect(geminiPrompts[0]).toContain('of 83,412 characters');
+  expect(geminiPrompts[0]).toContain('Do NOT report an expected section');
+  // The learner sees the AI feedback plus a fixed note saying only part of the page was reviewed.
+  await expect(page.getByText('Looks good.')).toBeVisible();
+  await expect(page.getByText(/only the first 31 of its 83,412 characters were reviewed/)).toBeVisible();
 });
 
 test('project submission requires manual sync button to post grade via canvasgradebook', async ({ page }) => {
