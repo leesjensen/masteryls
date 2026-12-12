@@ -2195,6 +2195,10 @@ ${topicDescription || 'overview content placeholder'}`;
   async function deleteTerm(id) {
     await service.deleteTerm(id);
   }
+  async function getCourseStaffUserIds(courseId) {
+    return service.getCourseStaffUserIds(courseId);
+  }
+
   async function setEnrollmentSection(enrollmentId, sectionId) {
     await service.setEnrollmentSection(enrollmentId, sectionId);
   }
@@ -3483,6 +3487,7 @@ ${topicDescription || 'overview content placeholder'}`;
     deleteSection,
     deleteTerm,
     setEnrollmentSection,
+    getCourseStaffUserIds,
     getCourseSectionsAndSchedules,
     updateSchedule,
     createCourseSchedule,

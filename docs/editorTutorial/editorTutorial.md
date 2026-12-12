@@ -237,7 +237,8 @@ The classroom table of contents has a **Terms & Sections** entry for root users 
 - Create terms to organize instruction periods. Sections are listed beneath their term.
 - A section groups learners, can be assigned a schedule, and can have attendance enabled.
 - Learners with multiple sections available choose one while enrolling. The enrollment is tied to that section, which determines the learner's schedule. Section availability is based on its schedule date range; sections without a schedule or date range remain available.
-- Select a section's learner count to open MasteryView with that section selected. In the roster, use the enrollment action to move a learner to a different section or unenroll them. A section with learners cannot be deleted, and a term can only be deleted when its sections have no learners.
+- Course staff (root, editors, and mentors) always get a choice when enrolling in a course that has sections: **No section** (the default) joins the course without being placed in any section's roster, or pick a section to experience the course as a learner in it. Without a section you see no attendance check-in or pulse reminders; you can still view any schedule from the schedule picker.
+- Select a section's learner count to open MasteryView with that section selected. In the roster, use the enrollment action to move a learner to a different section or unenroll them. A section with learners cannot be deleted, and a term can only be deleted when its sections have no learners. For course staff (root, editors, mentors) who are in a section, the section list also offers **No section (course staff)**, which takes them out of the section's roster without unenrolling them.
 
 ### Schedule metadata and content
 

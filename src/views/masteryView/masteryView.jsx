@@ -42,6 +42,9 @@ function compareRows(a, b, key) {
   }
 }
 
+// Manage-enrollment value for taking course staff out of every section (never a real section id).
+const NO_SECTION = '__no-section__';
+
 export default function MasteryView({ courseOps, startObserveSession = null }) {
   const navigate = useNavigate();
   const { courseId: routeCourseId } = useParams();
@@ -80,6 +83,9 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
   const enrollmentDialogRef = React.useRef(null);
   const [enrollmentActionRow, setEnrollmentActionRow] = React.useState(null);
   const [moveSectionId, setMoveSectionId] = React.useState('');
+  // User IDs of this course's staff (root/editor/mentor). Only staff may be taken out of every
+  // section ("No section"); learners always belong to one.
+  const [staffUserIds, setStaffUserIds] = React.useState(() => new Set());
   const [enrollmentActionBusy, setEnrollmentActionBusy] = React.useState(false);
   const [enrollmentActionError, setEnrollmentActionError] = React.useState(null);
 
@@ -218,6 +224,17 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
       setPage(1);
     }
   }, [availableCourses, routeCourseId, selectedCourseId]);
+
+  // Course staff, for the Manage enrollment "No section" option (managers only).
+  React.useEffect(() => {
+    let cancelled = false;
+    setStaffUserIds(new Set());
+    if (!canUnenrollLearners || !selectedCourseId) return undefined;
+    courseOpsRef.current.getCourseStaffUserIds(selectedCourseId)
+      .then((ids) => { if (!cancelled) setStaffUserIds(new Set(ids)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [canUnenrollLearners, selectedCourseId]);
 
   // Load the selected course (its sections drive the section filter) and reset the section scope.
   React.useEffect(() => {
@@ -369,13 +386,14 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
 
   async function moveSelectedLearner() {
     if (!canUnenrollLearners || !enrollmentActionRow?.enrollmentId || !moveSectionId) return;
+    const targetSectionId = moveSectionId === NO_SECTION ? null : moveSectionId;
     setEnrollmentActionBusy(true);
     try {
-      await courseOpsRef.current.setEnrollmentSection(enrollmentActionRow.enrollmentId, moveSectionId);
+      await courseOpsRef.current.setEnrollmentSection(enrollmentActionRow.enrollmentId, targetSectionId);
       setAllRows((prev) => prev.flatMap((row) => {
         if (row.enrollmentId !== enrollmentActionRow.enrollmentId) return [row];
-        if (selectedSectionId && selectedSectionId !== moveSectionId) return [];
-        return [{ ...row, sectionId: moveSectionId }];
+        if (selectedSectionId && selectedSectionId !== targetSectionId) return [];
+        return [{ ...row, sectionId: targetSectionId }];
       }));
       setEnrollmentActionBusy(false);
       closeEnrollmentActions(true);
@@ -595,6 +613,9 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
               {courseSections.filter((section) => section.id !== enrollmentActionRow.sectionId).map((section) => (
                 <option key={section.id} value={section.id}>{section.title || 'Section'}</option>
               ))}
+              {enrollmentActionRow.sectionId && staffUserIds.has(String(enrollmentActionRow.learnerId)) && (
+                <option value={NO_SECTION}>No section (course staff)</option>
+              )}
             </select>
           </label>
           {enrollmentActionError && <p role="alert" className="text-sm text-red-600">{enrollmentActionError}</p>}

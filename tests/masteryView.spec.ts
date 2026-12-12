@@ -302,6 +302,8 @@ test('roster enrollment dialog moves a learner to another section', async ({ pag
   await expect(dialog.getByRole('button', { name: 'Unenroll' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Move learner' })).toBeDisabled();
   await expect(dialog.getByLabel('Move to section').locator('option[value="sec-kyle"]')).toHaveCount(0);
+  // Kyle is a learner (not course staff), so he can't be taken out of every section.
+  await expect(dialog.getByLabel('Move to section').locator('option', { hasText: 'No section' })).toHaveCount(0);
   await dialog.getByLabel('Move to section').selectOption('sec-b');
   await dialog.getByRole('button', { name: 'Move learner' }).click();
 
@@ -586,4 +588,50 @@ test('masteryview shows course attendance and a learner attendance history when 
   await page.goto(`/course/${COURSE_ID}/mastery/learner/${LEARNER_ID}`);
   await page.getByRole('button', { name: 'Attendance', exact: true }).click();
   await expect(page.getByTestId('learner-attendance-chart')).toContainText('Attended 1 class');
+});
+
+test('roster enrollment dialog can take course staff out of their section', async ({ page }) => {
+  await initBasicCourse({ page });
+  await mockGradebookOverview(page);
+  await page.route(/.*supabase.co\/rest\/v1\/section(\?.+)?/, async (route: any) => {
+    await route.fulfill({ json: [
+      { id: 'sec-kyle', catalogId: COURSE_ID, title: 'Section A' },
+      { id: 'sec-b', catalogId: COURSE_ID, title: 'Section B' },
+    ] });
+  });
+  // The viewer (root + course editor) plus Kyle as a mentor of this course.
+  await page.route(/.*supabase.co\/rest\/v1\/role(\?.+)?/, async (route: any) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await route.fulfill({ json: [
+      { user: LEARNER_ID, right: 'root', settings: {} },
+      { user: LEARNER_ID, right: 'editor', object: COURSE_ID, settings: { gitHubToken: 'yyyy' } },
+      { user: KYLE_LEARNER_ID, right: 'mentor', object: COURSE_ID, settings: {} },
+    ] });
+  });
+  let sectionUpdate: any = null;
+  await page.route(/.*supabase.co\/rest\/v1\/enrollment(\?.+)?/, async (route: any) => {
+    if (route.request().method() === 'PATCH') {
+      sectionUpdate = route.request().postDataJSON();
+      await route.fulfill({ status: 204 });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await navigateToDashboard(page);
+  await page.goto(`/course/${COURSE_ID}/mastery`);
+  await page.getByRole('button', { name: 'Manage enrollment for Kyle Robinson' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Manage enrollment' });
+  const select = dialog.getByLabel('Move to section');
+  await expect(select.locator('option', { hasText: 'No section (course staff)' })).toHaveCount(1);
+  await select.selectOption({ label: 'No section (course staff)' });
+  await dialog.getByRole('button', { name: 'Move learner' }).click();
+
+  await expect(dialog).not.toBeVisible();
+  expect(sectionUpdate).toEqual({ sectionId: null });
+  await expect(page.getByRole('cell', { name: 'Kyle Robinson', exact: true })).toBeVisible();
+
+  // Already without a section: there's nothing to remove them from.
+  await page.getByRole('button', { name: 'Manage enrollment for Kyle Robinson' }).click();
+  await expect(page.getByRole('dialog', { name: 'Manage enrollment' }).getByLabel('Move to section').locator('option', { hasText: 'No section' })).toHaveCount(0);
 });

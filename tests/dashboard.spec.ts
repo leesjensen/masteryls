@@ -186,6 +186,7 @@ test('dashboard enroll prompts for a section when the course has more than one',
   let enrollments: Enrollment[] = [];
   const enrollPosts: any[] = [];
   await initBasicCourse({ page });
+  await asLearnerOnly(page);
 
   await page.route(/.*supabase.co\/rest\/v1\/section(\?.+)?/, async (route) => {
     await route.fulfill({
@@ -234,6 +235,7 @@ test('dashboard enroll offers only sections whose schedule is currently active',
   let enrollments: Enrollment[] = [];
   const enrollPosts: any[] = [];
   await initBasicCourse({ page });
+  await asLearnerOnly(page);
 
   await page.route(/.*supabase.co\/rest\/v1\/section(\?.+)?/, async (route) => {
     await route.fulfill({
@@ -288,4 +290,95 @@ test('dashboard logout', async ({ page }) => {
   await page.getByRole('button', { name: 'Logout' }).click();
 
   await expect(page.getByRole('heading', { name: 'MasteryLS', exact: true })).toBeVisible();
+});
+
+// The default test user is root (and an editor of the course); these make them a plain learner.
+async function asLearnerOnly(page: any) {
+  await page.route(/.*supabase.co\/rest\/v1\/role(\?.+)?/, async (route: any) => {
+    if (route.request().method() === 'GET') await route.fulfill({ json: [] });
+    else await route.fallback();
+  });
+}
+
+async function installSectionEnrollRoutes(page: any, sections: any[]) {
+  const COURSE_ID = '14602d77-0ff3-4267-b25e-4a7c3c47848b';
+  const state = { enrollments: [] as Enrollment[], posts: [] as any[] };
+  await page.route(/.*supabase.co\/rest\/v1\/section(\?.+)?/, async (route: any) => {
+    await route.fulfill({ json: sections.map((s) => ({ catalogId: COURSE_ID, ...s })) });
+  });
+  await page.route(/.*\/rest\/v1\/enrollment(\?.+)?/, async (route: any) => {
+    switch (route.request().method()) {
+      case 'POST':
+        state.posts.push(route.request().postDataJSON());
+        await route.fulfill({ status: 201, json: state.enrollments[0] || {} });
+        break;
+      case 'GET':
+        await route.fulfill({ json: state.enrollments });
+        break;
+      default:
+        await route.fulfill({ status: 204 });
+    }
+  });
+  return {
+    state,
+    enrolled: () => { state.enrollments = [{ id: '50a0dcd2-2b5a-4c4a-b5c3-0751c874d6f5', catalogId: COURSE_ID, learnerId: '15cb92ef-d2d0-4080-8770-999516448960', settings: {}, progress: { mastery: 0 } } as any]; },
+    lastRow: () => { const last = state.posts.at(-1); return Array.isArray(last) ? last[0] : last; },
+  };
+}
+
+test('dashboard enroll lets course staff join without a section, even when the course has only one', async ({ page }) => {
+  await initBasicCourse({ page });
+  // One open section: a learner would be placed into it automatically.
+  const routes = await installSectionEnrollRoutes(page, [{ id: 'sec-only', title: 'Only Section' }]);
+
+  await register(page);
+  await expect(page.getByRole('heading', { name: 'Find a new course' })).toBeVisible();
+  routes.enrolled();
+  await page.getByRole('button', { name: 'R Rocket Science' }).click();
+
+  // Staff always choose, with "No section" offered first and selected.
+  await expect(page.getByRole('heading', { name: 'Choose a section' })).toBeVisible();
+  await expect(page.locator('dialog[open]')).toContainText('you can join without a section');
+  const picker = page.locator('dialog').getByRole('combobox', { name: 'Section' });
+  await expect(picker).toHaveValue('__no-section__');
+  await expect(picker.locator('option')).toHaveText(['No section', 'Only Section']);
+  await page.getByRole('button', { name: 'Enroll', exact: true }).click();
+
+  await expect(page.getByRole('link', { name: /Rocket Science/ })).toBeVisible();
+  expect(routes.lastRow().sectionId).toBeUndefined();
+});
+
+test('dashboard enroll lets course staff pick a section to join as a learner', async ({ page }) => {
+  await initBasicCourse({ page });
+  const routes = await installSectionEnrollRoutes(page, [
+    { id: 'sec-morning', title: 'Morning Section' },
+    { id: 'sec-evening', title: 'Evening Section' },
+  ]);
+
+  await register(page);
+  await expect(page.getByRole('heading', { name: 'Find a new course' })).toBeVisible();
+  routes.enrolled();
+  await page.getByRole('button', { name: 'R Rocket Science' }).click();
+
+  await page.locator('dialog').getByRole('combobox', { name: 'Section' }).selectOption({ label: 'Evening Section' });
+  await page.getByRole('button', { name: 'Enroll', exact: true }).click();
+
+  await expect(page.getByRole('link', { name: /Rocket Science/ })).toBeVisible();
+  expect(routes.lastRow().sectionId).toBe('sec-evening');
+});
+
+test('dashboard enroll gives a learner no "No section" option', async ({ page }) => {
+  await initBasicCourse({ page });
+  await asLearnerOnly(page);
+  const routes = await installSectionEnrollRoutes(page, [
+    { id: 'sec-morning', title: 'Morning Section' },
+    { id: 'sec-evening', title: 'Evening Section' },
+  ]);
+
+  await register(page);
+  await expect(page.getByRole('heading', { name: 'Find a new course' })).toBeVisible();
+  routes.enrolled();
+  await page.getByRole('button', { name: 'R Rocket Science' }).click();
+
+  await expect(page.locator('dialog').getByRole('combobox', { name: 'Section' }).locator('option')).toHaveText(['Morning Section', 'Evening Section']);
 });

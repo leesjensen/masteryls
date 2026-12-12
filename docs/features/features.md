@@ -20,7 +20,7 @@ The **About** page shows the deployed version and includes **Check for updates**
 
 Public course content may be viewable without signing in. Learners sign in to enroll, submit work, save notes, and keep progress associated with their account. Available sign-in methods depend on the installation; MasteryLS supports email-based one-time-password authentication.
 
-The dashboard shows enrolled courses and progress. When a course has several open sections, a learner chooses a section during enrollment. The section connects the learner to the right schedule and, where enabled, attendance.
+The dashboard shows enrolled courses and progress. When a course has several open sections, a learner chooses a section during enrollment. Course staff (root, editors, mentors) can instead join a course with **No section**, so they aren't placed into a learner roster. The section connects the learner to the right schedule and, where enabled, attendance.
 
 ![Dashboard](dashboard.png)
 

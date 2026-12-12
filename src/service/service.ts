@@ -395,6 +395,17 @@ class Service {
     return users;
   }
 
+  /**
+   * Returns the user IDs of a course's staff: its editors and mentors, plus root users. RLS lets an
+   * editor read the course's editor/mentor roles but not root roles (those come back only when the
+   * viewer is root), so for an editor the root users are simply absent.
+   */
+  async getCourseStaffUserIds(courseId: string): Promise<string[]> {
+    const { data, error } = await this.supabase.from('role').select('user').or(`right.eq.root,and(object.eq.${courseId},right.in.(editor,mentor))`);
+    if (error) throw new Error(error.message);
+    return [...new Set((data || []).map((row: any) => row.user).filter(Boolean).map(String))];
+  }
+
   /** Returns course-scoped editor and mentor user IDs for pulse roster exclusions. */
   async getCoursePulseExcludedUserIds(courseId: string): Promise<string[]> {
     const { data, error } = await this.supabase.from('role').select('user').eq('object', courseId).in('right', ['editor', 'mentor']);
@@ -918,12 +929,14 @@ class Service {
    * @param catalogEntry - The course catalog entry.
    * @returns The created Enrollment object.
    */
-  async createEnrollment(learnerId: string, catalogEntry: CatalogEntry, settings: Record<string, any> = {}, sectionId: string | null = null): Promise<Enrollment> {
+  async createEnrollment(learnerId: string, catalogEntry: CatalogEntry, settings: Record<string, any> = {}, sectionId: string | null = null, { autoAssignSection = true }: { autoAssignSection?: boolean } = {}): Promise<Enrollment> {
     // The caller may pass an explicit section (the enrollment picker, for multi-section courses).
     // Otherwise, when the course has exactly one section, enroll into it so the learner's schedule
     // resolves from their section. Zero sections (schedule-less) leaves sectionId null (fallback).
+    // `autoAssignSection: false` enrolls without a section on purpose — course staff (root/editor/
+    // mentor) may join a course without being placed in any section's roster.
     let resolvedSectionId: string | null = sectionId || null;
-    if (!resolvedSectionId) {
+    if (!resolvedSectionId && autoAssignSection) {
       try {
         const { data: sections } = await this.supabase.from('section').select('id').eq('catalogId', catalogEntry.id).limit(2);
         if (Array.isArray(sections) && sections.length === 1) {
