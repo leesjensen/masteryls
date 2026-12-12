@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countRunPastes, summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore, sessionsForEvaluation, computeInterviewScore, withInterviewCoverage, interviewCompletionGap, formatInterviewFeedbackForCanvas } from './interviewScore.js';
+import { countRunPastes, summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore, sessionsForEvaluation, findOpenInterviewRun, computeInterviewScore, withInterviewCoverage, interviewCompletionGap, formatInterviewFeedbackForCanvas } from './interviewScore.js';
 
 test('countRunPastes sums user-message pasteCount across all sessions', () => {
   const run = {
@@ -134,4 +134,23 @@ test('an evaluation that dropped an evaluated session still averages over every 
   // e.g. the completion re-evaluation failed and the earlier evaluation (1 session) was kept
   const stamped = { ...strongEvaluation(['Screen']), coverage: { total: 4, notCompleted: ['Team', 'Hiring manager'] } };
   assert.equal(computeInterviewScore(stamped, 3).score, 25);
+});
+
+test('findOpenInterviewRun returns the one unfinished run, final first', () => {
+  assert.equal(findOpenInterviewRun(null), null);
+  assert.equal(findOpenInterviewRun({ practiceRuns: [{ runId: 'p1', completedAt: 1 }], finalRun: { runId: 'f1', completedAt: 2 } }), null);
+  // An open final wins over an open practice run.
+  assert.equal(findOpenInterviewRun({ practiceRuns: [{ runId: 'p1' }], finalRun: { runId: 'f1' } })?.runId, 'f1');
+  // Legacy state with several open practice runs (from the removed Cancel): the selected one if
+  // it is open, otherwise the most recent.
+  const legacy = { practiceRuns: [{ runId: 'p1' }, { runId: 'p2' }, { runId: 'p3', completedAt: 1 }], finalRun: null };
+  assert.equal(findOpenInterviewRun({ ...legacy, selectedPracticeRunId: 'p1' })?.runId, 'p1');
+  assert.equal(findOpenInterviewRun({ ...legacy, selectedPracticeRunId: 'p3' })?.runId, 'p2');
+});
+
+test('selectInterviewRunToRestore restores an open practice run over a selected completed one', () => {
+  // The old Cancel cleared the selection and left the run open; on return the learner must land
+  // on that unfinished run, which has to be completed before anything else can start.
+  const state = { practiceRuns: [{ runId: 'p1' }, { runId: 'p2', completedAt: 1 }], selectedPracticeRunId: 'p2', finalRun: null };
+  assert.equal(selectInterviewRunToRestore(state)?.runId, 'p1');
 });

@@ -968,32 +968,58 @@ export { initBasicCourse, navigateToDashboard, navigateToCourse, navigateToCours
 
 // In-memory stand-in for the `dra-state` storage bucket so interview/DRA state survives the
 // component remounting (leaving the topic and coming back), like the real bucket does.
-// `failReads` makes every read fail with a server error instead of "not found".
+// `failReads` makes every read fail with a server error instead of "not found". Uploads can be made
+// to fail like a dropped connection: set `store.offline = true` (every upload fails) or
+// `store.failNextUploads = n` (the next n upload attempts fail). Every index written
+// (interview.json / scenarios.json) is checked against the item files already stored; any id
+// it lists without a file is recorded in `store.danglingIndexEntries`.
 export function installTopicStateStore(page: any, { failReads = false } = {}) {
-  const files = new Map<string, string>();
-  const uploads: string[] = [];
+  const store = {
+    files: new Map<string, string>(),
+    uploads: [] as string[],
+    failedUploads: [] as string[],
+    danglingIndexEntries: [] as string[],
+    offline: false,
+    failNextUploads: 0,
+  };
   page.context().route(/.*supabase\.co\/storage\/v1\/object\/(authenticated\/)?dra-state\/.*/, async (route: any) => {
     const request = route.request();
     const key = new URL(request.url()).pathname.replace(/^.*\/dra-state\//, '');
     if (request.method() === 'GET') {
       if (failReads) {
         await route.fulfill({ status: 500, json: { statusCode: '500', error: 'internal', message: 'Internal Server Error' } });
-      } else if (files.has(key)) {
-        await route.fulfill({ status: 200, contentType: 'application/json', body: files.get(key) });
+      } else if (store.files.has(key)) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: store.files.get(key) });
       } else {
         await route.fulfill({ status: 400, json: { statusCode: '404', error: 'not_found', message: 'Object not found' } });
       }
       return;
     }
     if (request.method() === 'POST' || request.method() === 'PUT') {
+      if (store.offline || store.failNextUploads > 0) {
+        if (store.failNextUploads > 0) store.failNextUploads -= 1;
+        store.failedUploads.push(key);
+        await route.abort('internetdisconnected');
+        return;
+      }
       // supabase-js sends a Blob upload as multipart form data; keep just the JSON part.
       const raw = request.postDataBuffer()?.toString('utf8') || '';
-      files.set(key, raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
-      uploads.push(key);
+      const body = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+      const dir = key.slice(0, key.lastIndexOf('/') + 1);
+      const index = key.endsWith('/interview.json') ? { prefix: 'interview-run', ids: (j: any) => [...(j.practiceRunIds || []), j.finalRunId] }
+        : key.endsWith('/scenarios.json') ? { prefix: 'scenario', ids: (j: any) => [...(j.practiceScenarioIds || []), j.finalScenarioId] }
+          : null;
+      if (index) {
+        for (const id of index.ids(JSON.parse(body)).filter(Boolean)) {
+          if (!store.files.has(`${dir}${index.prefix}-${id}.json`)) store.danglingIndexEntries.push(`${key} -> ${id}`);
+        }
+      }
+      store.files.set(key, body);
+      store.uploads.push(key);
       await route.fulfill({ status: 200, json: { Key: key } });
       return;
     }
     await route.fallback();
   });
-  return { files, uploads };
+  return store;
 }

@@ -83,21 +83,35 @@ export function interviewCompletionGap(run) {
 }
 
 /**
- * Picks which stored run to restore when an interview topic loads. An **unfinished final**
- * always wins: it is locked and must be finished, and restoring anything else hid it behind
- * an old practice run whose "Start final interview" button then overwrote the in-progress
- * final (a real bug — the learner's final appeared to "restart"). Otherwise a learner sees
- * their explicitly-selected practice run first, falling back to the final. An overseer who is
- * *observing* arrived from that learner's final evaluation (the "All evaluations" Observe
- * handoff), so they see the final first, falling back to a practice run only if there is no
- * final. Returns null when the state holds no runs. Pure so the selection is unit-tested.
+ * The learner's unfinished run, if any. Only one interview (practice or final) may be open at a
+ * time: no other run can start until this one is completed with "Complete assessment" (there is
+ * no Cancel). An unfinished final wins; otherwise the selected practice run if it is open, else
+ * the most recent open practice run. Legacy state can hold several open practice runs (from the
+ * removed Cancel button); each must be completed before a new run can start.
+ */
+export function findOpenInterviewRun(state) {
+  const finalRun = state?.finalRun || null;
+  if (finalRun && !finalRun.completedAt) return finalRun;
+  const openPractice = (Array.isArray(state?.practiceRuns) ? state.practiceRuns : []).filter((run) => run && !run.completedAt);
+  return openPractice.find((run) => run.runId === state?.selectedPracticeRunId) || openPractice[openPractice.length - 1] || null;
+}
+
+/**
+ * Picks which stored run to restore when an interview topic loads. A learner's **unfinished
+ * run** always wins (see findOpenInterviewRun): it must be completed before anything else can
+ * start, and restoring a different run hid it — an unfinished final once got overwritten from
+ * behind an old practice run (fixed bug). Otherwise a learner sees their selected practice run,
+ * falling back to the final. An overseer who is *observing* arrived from that learner's final
+ * evaluation (the "All evaluations" Observe handoff), so they see the final first, falling back
+ * to a practice run only if there is no final. Returns null when the state holds no runs. Pure
+ * so the selection is unit-tested.
  */
 export function selectInterviewRunToRestore(state, { observing = false } = {}) {
   const practiceRuns = Array.isArray(state?.practiceRuns) ? state.practiceRuns : [];
   const selectedPractice = practiceRuns.find((run) => run?.runId === state?.selectedPracticeRunId) || null;
   const finalRun = state?.finalRun || null;
-  if (observing || (finalRun && !finalRun.completedAt)) return finalRun || selectedPractice || null;
-  return selectedPractice || finalRun || null;
+  if (observing) return finalRun || selectedPractice || null;
+  return findOpenInterviewRun(state) || selectedPractice || finalRun || null;
 }
 
 /**

@@ -7,7 +7,8 @@ import { instrument, logAction, recordLogin, recordEnrollment, httpClass } from 
 import { deriveProgressSummary } from '../utils/progressSummary.js';
 import { describeTemplateGenerateError } from '../utils/gitHubErrors.js';
 import { listOfflineCourses } from '../utils/offlineCourseStore.js';
-import { isStorageNotFound } from '../utils/storageErrors.js';
+import { isStorageNotFound, isTransientStorageError } from '../utils/storageErrors.js';
+import { withRetry } from '../utils/retry.js';
 
 function isOffline() {
   return typeof navigator !== 'undefined' && !navigator.onLine;
@@ -1158,10 +1159,18 @@ class Service {
     return data?.signedUrl || '';
   }
 
+  // Retries a brief network drop or server hiccup (isTransientStorageError) before giving up, so a
+  // momentary connection loss doesn't fail the learner's save. The Supabase error rides along as
+  // `cause` so callers can still tell what kind of failure it was.
   private async topicStateUpload(path: string, data: object): Promise<void> {
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
-    const { error } = await this.supabase.storage.from('dra-state').upload(path, blob, { upsert: true, contentType: 'application/json' });
-    if (error) throw new Error(error.message);
+    await withRetry(
+      async () => {
+        const { error } = await this.supabase.storage.from('dra-state').upload(path, blob, { upsert: true, contentType: 'application/json' });
+        if (error) throw Object.assign(new Error(error.message || 'Failed to save state'), { cause: error });
+      },
+      { shouldRetry: isTransientStorageError },
+    );
   }
 
   private async topicStateDownload(path: string): Promise<any | null> {
@@ -1175,8 +1184,12 @@ class Service {
     return JSON.parse(await (data as Blob).text());
   }
 
+  // Item files are written before the index, never in parallel with it: if any item fails, the index
+  // still lists only items that exist. (In parallel, a saved index could point at an unwritten run —
+  // a just-started final then loaded as "no final" and could be started again.)
   private async saveTopicStateCollection(base: string, indexFile: string, itemPrefix: string, index: object, items: Array<{ id: string; data: any }>): Promise<void> {
-    await Promise.all([this.topicStateUpload(`${base}/${indexFile}`, index), ...items.map(({ id, data }) => this.topicStateUpload(`${base}/${itemPrefix}-${id}.json`, data))]);
+    await Promise.all(items.map(({ id, data }) => this.topicStateUpload(`${base}/${itemPrefix}-${id}.json`, data)));
+    await this.topicStateUpload(`${base}/${indexFile}`, index);
   }
 
   private async loadTopicStateCollection(base: string, indexFile: string, itemPrefix: string, getPracticeIds: (index: any) => string[], getFinalId: (index: any) => string | null): Promise<{ index: any; items: any[]; finalItem: any | null } | null> {

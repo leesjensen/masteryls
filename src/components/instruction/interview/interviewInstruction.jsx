@@ -12,7 +12,7 @@ import Spinner from '../../Spinner';
 import ConfirmDialog from '../../../hooks/confirmDialog.jsx';
 import FinalInstructionsDialog from './finalInstructionsDialog';
 import { generateId } from '../../../utils/utils';
-import { summarizeInterviewRun, selectInterviewRunToRestore, sessionsForEvaluation, withInterviewCoverage, interviewCompletionGap } from './interviewScore';
+import { summarizeInterviewRun, selectInterviewRunToRestore, findOpenInterviewRun, sessionsForEvaluation, withInterviewCoverage, interviewCompletionGap } from './interviewScore';
 
 function formatRunDate(value) {
   if (!value) return '';
@@ -29,6 +29,10 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   // case: saving over an unread state would drop the learner's existing runs.
   const [loadError, setLoadError] = React.useState(false);
   const [loadAttempt, setLoadAttempt] = React.useState(0);
+  // Why the last save failed, after the service's retries: 'save' (work is kept on screen and saved
+  // with the next action or Try again), 'start' or 'complete' (that action did not happen). null = ok.
+  const [saveFailure, setSaveFailure] = React.useState(null);
+  const [retryingSave, setRetryingSave] = React.useState(false);
   const [coaching, setCoaching] = React.useState(false);
   const [busyAction, setBusyAction] = React.useState(null);
 
@@ -123,6 +127,17 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
     return () => { cancelled = true; };
   }, [learningSession?.topic?.id, learningSession?.enrollment?.id, loadAttempt]);
 
+  // Unsaved work (a save failed and hasn't been retried yet) would be lost by closing the page.
+  React.useEffect(() => {
+    if (saveFailure !== 'save') return undefined;
+    function warnBeforeUnload(e) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    return () => window.removeEventListener('beforeunload', warnBeforeUnload);
+  }, [saveFailure]);
+
   React.useEffect(() => {
     if (run?.runId && run.runId !== prevRunIdRef.current) {
       prevRunIdRef.current = run.runId;
@@ -142,7 +157,12 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   // A final can only ever be started once. Once one exists (finished or not) no "Start final
   // interview" is offered — starting another replaced the in-progress final (fixed bug).
   const finalStarted = Boolean(fullState?.finalRun);
-  const canStartFinal = canFinal && !finalStarted;
+  // Only one interview may be open at a time: until the learner's unfinished run (practice or
+  // final) is completed with "Complete assessment", no other run can start. There is no Cancel —
+  // a cancelled practice run used to stay open and resumable beside new runs and the final.
+  const openRun = findOpenInterviewRun(fullState);
+  const canStartPractice = canPractice && !openRun && !finalCompleted;
+  const canStartFinal = canFinal && !finalStarted && !openRun;
   const showCoaching = canPractice && runInProgress && run?.mode === 'practice';
   const practiceRuns = fullState?.practiceRuns || [];
   const finalRun = fullState?.finalRun || null;
@@ -160,7 +180,11 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   ];
   const safeActiveTab = tabs.some((t) => t.id === activeTab) ? activeTab : 'overview';
 
-  async function persistRun(updatedRun) {
+  // Saves the run and reports whether it worked; it never throws. By default the new state is kept
+  // on screen even if the save fails (every save writes whole runs, so the next successful save
+  // catches up) and a warning is shown. `commitOnFailure: false` is for actions that must not look
+  // done unless saved (completing a run).
+  async function persistRun(updatedRun, { commitOnFailure = true } = {}) {
     const currentState = fullState || { practiceRuns: [], selectedPracticeRunId: null, finalRun: null };
     let updatedState;
     if (updatedRun.mode === 'final') {
@@ -169,8 +193,30 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       const runs = (currentState.practiceRuns || []).map((r) => (r.runId === updatedRun.runId ? updatedRun : r));
       updatedState = { ...currentState, practiceRuns: runs, selectedPracticeRunId: updatedRun.runId };
     }
-    setFullState(updatedState);
-    await courseOps.saveInterviewState(updatedState);
+    if (commitOnFailure) setFullState(updatedState);
+    try {
+      await courseOps.saveInterviewState(updatedState);
+    } catch (err) {
+      console.error('Failed to save interview state:', err);
+      setSaveFailure(commitOnFailure ? 'save' : 'complete');
+      return false;
+    }
+    if (!commitOnFailure) setFullState(updatedState);
+    setSaveFailure(null);
+    return true;
+  }
+
+  async function retrySave() {
+    if (!fullState || retryingSave) return;
+    setRetryingSave(true);
+    try {
+      await courseOps.saveInterviewState(fullState);
+      setSaveFailure(null);
+    } catch (err) {
+      console.error('Retrying the interview save failed:', err);
+    } finally {
+      setRetryingSave(false);
+    }
   }
 
   // Entry point for every "start" button. A final on a topic with author instructions first
@@ -185,9 +231,10 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   }
 
   async function startRun(mode, { instructionsAcknowledgedAt = null } = {}) {
-    // Never replace an existing final run; show it instead.
-    if (mode === 'final' && fullState?.finalRun) {
-      selectRun(fullState.finalRun);
+    // Never start a run while another is unfinished, and never replace an existing final; show
+    // the run that has to be finished (or the final) instead.
+    if (openRun || (mode === 'final' && fullState?.finalRun)) {
+      selectRun(openRun || fullState.finalRun);
       return;
     }
     setBusyAction(mode === 'final' ? 'startFinal' : 'startPractice');
@@ -238,23 +285,21 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
         updatedState = { ...currentState, practiceRuns: [...(currentState.practiceRuns || []), newRun], selectedPracticeRunId: runId };
       }
 
-      await courseOps.saveInterviewState(updatedState);
+      try {
+        await courseOps.saveInterviewState(updatedState);
+      } catch (err) {
+        // Nothing is opened unless it was saved; a reload would otherwise lose the new run.
+        console.error('Failed to save the new interview run:', err);
+        setSaveFailure('start');
+        return;
+      }
+      setSaveFailure(null);
       await courseOps.updateInterviewProgress({ state: 'inProgress', mode, sessionsCompleted: 0, totalSessions: newSessions.length }, { force: true });
       setFullState(updatedState);
       setRun(newRun);
     } finally {
       setBusyAction(null);
     }
-  }
-
-  async function cancelRun() {
-    if (busy || locked) return;
-    const currentState = fullState || { practiceRuns: [], selectedPracticeRunId: null, finalRun: null };
-    const updatedState = { ...currentState, selectedPracticeRunId: null };
-    setFullState(updatedState);
-    setRun(null);
-    selectTab('overview');
-    await courseOps.saveInterviewState(updatedState);
   }
 
   // Completing is irreversible (it scores the run and, for the final, locks it), so confirm
@@ -282,7 +327,8 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       }
       // A final ended before every session was done scores the unfinished sessions as 0.
       const completedRun = { ...run, evaluation: withInterviewCoverage(evaluation, run, evaluatedSessions), completedAt: Date.now() };
-      await persistRun(completedRun);
+      // Completion only counts once it is saved; otherwise the learner presses Complete again.
+      if (!(await persistRun(completedRun, { commitOnFailure: false }))) return;
       setRun(completedRun);
       const summary = summarizeInterviewRun(completedRun, completedRun.difficulty);
       await courseOps.updateInterviewProgress(
@@ -387,7 +433,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
                 : 'Start the final interview. The scenario is locked once started.'}
           </p>
           <div className="flex flex-wrap gap-2">
-            {canPractice && (
+            {canStartPractice && (
               <button disabled={busy} onClick={() => requestStartRun('practice')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
                 {busyAction === 'startPractice' && <Spinner />}
                 {busyAction === 'startPractice' ? 'Generating…' : 'Start practice interview'}
@@ -409,14 +455,9 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
         <div className="not-prose flex flex-wrap items-center justify-end gap-2">
           <div className="hidden sm:flex min-w-0 items-center gap-2 text-sm text-blue-700">
             <span className="inline-flex rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 font-semibold">In progress</span>
-            {locked && <span className="text-xs text-blue-500">Final interview</span>}
+            <span className="text-xs text-blue-500">{locked ? 'Final interview' : 'Practice interview'}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {!locked && (
-              <button disabled={busy} onClick={cancelRun} className="px-3 py-1 text-sm bg-gray-100 text-gray-700 rounded border border-gray-200 hover:bg-gray-200 disabled:opacity-60">
-                Cancel
-              </button>
-            )}
             <button disabled={busy} onClick={requestCompleteRun} className="inline-flex items-center gap-2 px-3 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
               {busyAction === 'completeRun' && <Spinner />}
               Complete assessment
@@ -432,9 +473,14 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
           <div className="hidden sm:flex items-center gap-2 text-sm text-blue-700">
             <span className="inline-flex rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 font-semibold">Complete</span>
           </div>
-          {!locked && !finalCompleted && (
+          {openRun && openRun.runId !== run.runId && (
+            <button disabled={busy} onClick={() => selectRun(openRun)} className="px-3 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
+              Resume {openRun.mode === 'final' ? 'final' : 'practice'} interview
+            </button>
+          )}
+          {!locked && !finalCompleted && !openRun && (
             <div className="flex flex-wrap gap-2">
-              {canPractice && (
+              {canStartPractice && (
                 <button disabled={busy} onClick={() => requestStartRun('practice')} className="inline-flex items-center gap-2 px-3 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
                   {busyAction === 'startPractice' && <Spinner />}
                   {busyAction === 'startPractice' ? 'Generating…' : 'New practice run'}
@@ -478,6 +524,11 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
             <div className="not-prose mt-6 mb-8">
               <div className="mb-3 text-lg font-semibold text-gray-600">Interviews</div>
               {showRunHistory && renderRunHistory()}
+              {!isPreview && user && !isObserving && openRun && (
+                <p className={`text-sm text-gray-600 ${showRunHistory ? 'mt-3' : ''}`}>
+                  Finish your in-progress {openRun.mode === 'final' ? 'final' : 'practice'} interview with <strong>Complete assessment</strong> before starting another.
+                </p>
+              )}
               {!isPreview && user && !run && finalCompleted && (
                 <div className={showRunHistory ? 'mt-3' : ''}>
                   <p className="text-sm text-gray-600">The final assessment has been completed and cannot be retaken.</p>
@@ -491,7 +542,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
                     </p>
                   )}
                   <div className="flex flex-wrap gap-2">
-                    {canPractice && (
+                    {canStartPractice && (
                       <button disabled={busy} onClick={() => requestStartRun('practice')} className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">
                         {busyAction === 'startPractice' && <Spinner />}
                         {busyAction === 'startPractice' ? 'Generating…' : 'Start practice interview'}
@@ -543,7 +594,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
                           <div className="rounded border border-blue-200 bg-white px-3 py-2 text-sm">
                             <div className="mb-1 font-semibold text-blue-800">Practice</div>
                             <ul className="space-y-1 text-xs text-gray-600 list-disc list-inside">
-                              <li>Cancel and start fresh freely</li>
+                              <li>Finish each run with Complete assessment before starting another</li>
                               <li>Coaching tab available throughout</li>
                               <li>Evaluation can be viewed at any time</li>
                               <li>Repeat as many times as you like</li>
@@ -696,6 +747,23 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
           <h1 className="text-2xl font-semibold text-gray-900 m-0">{params.title || learningSession?.topic?.title || 'Interview Assessment'}</h1>
           {(runInProgress || runComplete) && renderActionButtons()}
         </div>
+        {saveFailure && (
+          <div role="alert" className="not-prose mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <span>
+              {saveFailure === 'start'
+                ? "Couldn't start the interview. Check your connection and try again."
+                : saveFailure === 'complete'
+                  ? "Couldn't complete the assessment. Check your connection and press Complete assessment again."
+                  : "Couldn't save your latest work. Check your connection — it will be saved with your next action, or try again now."}
+            </span>
+            {saveFailure === 'save' && (
+              <button type="button" disabled={retryingSave} onClick={retrySave} className="inline-flex items-center gap-2 rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700 disabled:opacity-60">
+                {retryingSave && <Spinner />}
+                Try again
+              </button>
+            )}
+          </div>
+        )}
         {tabs.length > 1 && <Tabs tabs={tabs} active={safeActiveTab} onChange={selectTab} variant="scroll" />}
       </div>
 
@@ -714,6 +782,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
             setActiveTab={selectTab}
             finalCompleted={finalCompleted}
             canStartFinal={canStartFinal}
+            canStartPractice={canStartPractice}
           />
         </div>
       ) : (

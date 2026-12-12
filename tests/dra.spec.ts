@@ -606,3 +606,28 @@ test('dra failed state read shows an error and never overwrites the saved scenar
   await expect(page.getByRole('button', { name: 'Start final assessment' })).toHaveCount(0);
   expect(store.uploads).toEqual([]);
 });
+
+test('dra failed save keeps the work marked unsaved so Save can retry it', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: draCourseOverride() });
+  installDraRoutes(page, draMarkdown({ practiceMode: true, finalMode: false }));
+  installScenarioGemini(page);
+  const store = installTopicStateStore(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Reasoning Lab').click();
+
+  store.offline = true;
+  await page.getByRole('button', { name: 'Generate scenario' }).click();
+  // The regression: the work was marked saved before the upload, so a failure went unnoticed.
+  await expect(page.getByText("Couldn't save your work. Check your connection, then press Save to try again.")).toBeVisible();
+  await page.getByRole('button', { name: '×' }).click();
+  await expect(page.getByRole('heading', { name: 'Tax System Modernization', exact: true })).toBeVisible();
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeEnabled();
+
+  store.offline = false;
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect.poll(() => [...store.files.keys()].some((k) => k.endsWith('/scenarios.json'))).toBe(true);
+  expect(store.danglingIndexEntries).toEqual([]);
+});

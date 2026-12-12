@@ -522,10 +522,21 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
   async function autoSaveState(nextState, { forceProgressRow = false } = {}) {
     const normalizedState = normalizeDraState(nextState);
     setDraState(normalizedState);
-    setIsDirty(false);
     if (!draReadOnly) {
-      await courseOps.saveDraState(normalizedState);
+      // Marked saved only once the upload succeeds. On failure (after the service's retries) the
+      // work stays on screen, marked unsaved, so Save — and the leave-page warning — stay active.
+      try {
+        await courseOps.saveDraState(normalizedState);
+        setIsDirty(false);
+      } catch (err) {
+        console.error('Failed to save DRA state:', err);
+        setIsDirty(true);
+        showAlert({ message: "Couldn't save your work. Check your connection, then press Save to try again.", type: 'error' });
+      }
+      // Progress is a separate record (best-effort, never throws) and is still reported.
       await syncDraProgress(normalizedState, { force: forceProgressRow });
+    } else {
+      setIsDirty(false);
     }
   }
 

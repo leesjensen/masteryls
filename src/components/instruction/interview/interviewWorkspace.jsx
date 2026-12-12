@@ -89,7 +89,7 @@ function SessionSidebar({ sessions = [], currentIndex = -1, selectedIndex = -1, 
   );
 }
 
-export default function InterviewWorkspace({ courseOps, learningSession, user, params, run, setRun, persistRun, onStartRun, busyAction, setActiveTab, finalCompleted = false, canStartFinal = params?.finalMode }) {
+export default function InterviewWorkspace({ courseOps, learningSession, user, params, run, setRun, persistRun, onStartRun, busyAction, setActiveTab, finalCompleted = false, canStartFinal = params?.finalMode, canStartPractice = params?.practiceMode }) {
   const [sending, setSending] = React.useState(false);
   const [openingPending, setOpeningPending] = React.useState(false);
   const [advancing, setAdvancing] = React.useState(false);
@@ -146,8 +146,9 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
     const updatedSession = { ...session, messages: aiMessages };
     const updatedSessions = runData.sessions.map((s, i) => (i === runData.currentSessionIndex ? updatedSession : s));
     const updatedRun = { ...runData, sessions: updatedSessions };
-    await persistRun(updatedRun);
+    // Show it first: persistRun never throws, and a failed save is retried/warned about upstream.
     setRun(updatedRun);
+    await persistRun(updatedRun);
   }
 
   async function handleSend(text, meta = {}) {
@@ -240,8 +241,8 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
         }
       }
 
-      await persistRun(finalRun);
       setRun(finalRun);
+      await persistRun(finalRun);
       if (finalRun.completedAt) {
         const summary = summarizeInterviewRun(finalRun, finalRun.difficulty);
         await courseOps.updateInterviewProgress(
@@ -263,8 +264,8 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
         i === nextIdx ? { ...s, state: 'inProgress' } : s,
       );
       const updatedRun = { ...run, sessions: updatedSessions, currentSessionIndex: nextIdx };
-      await persistRun(updatedRun);
       setRun(updatedRun);
+      await persistRun(updatedRun);
     } finally {
       setAdvancing(false);
     }
@@ -282,7 +283,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
       <div className="space-y-3">
         <p className="text-sm text-gray-600">No interview started yet. Use the button above to generate a scenario and begin.</p>
         <div className="flex gap-3 flex-wrap">
-          {params.practiceMode && (
+          {canStartPractice && (
             <button onClick={() => onStartRun('practice')} disabled={busy} className="inline-flex items-center gap-2 px-4 py-1 bg-blue-600 text-white rounded text-sm hover:bg-blue-700 disabled:opacity-60">
               {busyAction === 'startPractice' && <Spinner className="border-blue-300 border-t-white" />}
               {busyAction === 'startPractice' ? 'Generating…' : 'Start practice interview'}

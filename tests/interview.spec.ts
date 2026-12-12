@@ -614,3 +614,125 @@ test('interview: a failed state read shows an error and never overwrites the sav
   await expect(page.getByRole('button', { name: 'Start final interview' })).toHaveCount(0);
   expect(store.uploads).toEqual([]);
 });
+
+test('interview: an unfinished practice run has no Cancel and blocks every other start until completed', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: true }));
+  installInterviewGemini(page);
+  installTopicStateStore(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'Start practice interview' }).click();
+
+  // Same header as a final: a mode label and Complete assessment, no Cancel.
+  await expect(page.getByText('Practice interview', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Complete assessment' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+
+  // No other interview can start while this one is open, and the overview says why.
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect(page.getByText(/Finish your in-progress practice interview/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Start practice interview|New practice run/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start final interview' })).toHaveCount(0);
+
+  // Leaving and returning lands on the unfinished run.
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Mock Interview', exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Mock Interview', exact: true }).click();
+  await expect(page.getByText('Practice interview', { exact: true })).toBeVisible();
+
+  // Completing it unlocks both starts again.
+  await page.getByRole('button', { name: 'Complete assessment' }).click();
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New practice run' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start final interview' })).toBeVisible();
+});
+
+test('interview: a brief connection drop while saving is retried without the learner noticing', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: false }));
+  installInterviewGemini(page);
+  const store = installTopicStateStore(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  store.failNextUploads = 1;
+  await page.getByRole('button', { name: 'Start practice interview' }).click();
+
+  await expect(page.getByRole('button', { name: 'Complete assessment' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(store.failedUploads.length).toBe(1);
+  await expect.poll(() => [...store.files.keys()].some((k) => k.endsWith('/interview.json'))).toBe(true);
+  expect(store.danglingIndexEntries).toEqual([]);
+});
+
+test('interview: a failed save keeps the conversation on screen, warns, and saves on Try again', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: false }));
+  installInterviewGemini(page);
+  const store = installTopicStateStore(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'Start practice interview' }).click();
+  await page.getByRole('button', { name: 'Interview', exact: true }).click();
+  await expect(page.getByText('Tell me about yourself.')).toHaveCount(1);
+
+  // The connection drops for longer than the retries cover.
+  store.offline = true;
+  const responseBox = page.getByPlaceholder('Type your response…');
+  await responseBox.fill('I build backend services.');
+  await responseBox.press('Enter');
+
+  // The regression: the interviewer's reply was generated but never shown, with no warning.
+  await expect(page.getByText('Tell me about yourself.')).toHaveCount(2);
+  const warning = page.getByRole('alert');
+  await expect(warning).toContainText("Couldn't save your latest work");
+
+  store.offline = false;
+  await warning.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const runFile = [...store.files.entries()].find(([k]) => k.includes('/interview-run-'))?.[1] || '';
+  expect(runFile).toContain('I build backend services.');
+  expect(store.danglingIndexEntries).toEqual([]);
+});
+
+test('interview: starting or completing only happens once it is saved', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: true }));
+  installInterviewGemini(page);
+  const store = installTopicStateStore(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+
+  // Start fails: nothing opens, and no index is written that points at the unsaved run.
+  store.offline = true;
+  await page.getByRole('button', { name: 'Start final interview' }).click();
+  await expect(page.getByRole('alert')).toContainText("Couldn't start the interview");
+  await expect(page.getByRole('button', { name: 'Complete assessment' })).toHaveCount(0);
+  expect([...store.files.keys()].some((k) => k.endsWith('/interview.json'))).toBe(false);
+  expect(store.danglingIndexEntries).toEqual([]);
+
+  store.offline = false;
+  await page.getByRole('button', { name: 'Start final interview' }).click();
+  await expect(page.getByRole('button', { name: 'Complete assessment' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // Complete fails: the run stays in progress so the learner can complete it again.
+  store.offline = true;
+  await page.getByRole('button', { name: 'Complete assessment' }).click();
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText("Couldn't complete the assessment");
+  await expect(page.getByRole('button', { name: 'Complete assessment' })).toBeVisible();
+  await expect(page.getByText('Evaluation Snapshot')).toHaveCount(0);
+
+  store.offline = false;
+  await page.getByRole('button', { name: 'Complete assessment' }).click();
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(store.danglingIndexEntries).toEqual([]);
+});
