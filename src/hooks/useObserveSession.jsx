@@ -59,7 +59,7 @@ export default function useObserveSession(user) {
       return;
     }
     const courseId = observeSession.courseId;
-    const hasAccess = courseId ? user.canOverseeCourse?.(courseId) : user.isRoot();
+    const hasAccess = courseId ? user.isStaff?.(courseId) : user.isRoot();
     if (!hasAccess) {
       clearObserveSession();
     }

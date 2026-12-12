@@ -114,6 +114,12 @@ function createMockSupabase({ user, dataMap }) {
     from(table) {
       return buildQuery(table, dataMap);
     },
+    // RPC results come from dataMap.rpc[name]; calls are recorded for assertions.
+    rpcCalls: [],
+    async rpc(name, args) {
+      this.rpcCalls.push({ name, args });
+      return { data: dataMap.rpc?.[name] ?? null, error: null };
+    },
   };
 }
 
@@ -487,7 +493,7 @@ function datedCohortClient() {
   });
 }
 
-test('gradebookoverview restricts an overseer roster to enrollments created within the window', async () => {
+test('gradebookoverview restricts a staff member roster to enrollments created within the window', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: datedCohortClient,
     getEnv: (key) => ({ SUPABASE_URL: 'x', SUPABASE_SERVICE_ROLE_KEY: 'y' })[key],
@@ -516,7 +522,7 @@ test('gradebookoverview ignores the date window for a single-learner drill-down'
   assert.equal(body.rows[0].learnerId, 'u-old');
 });
 
-test('gradebookoverview never date-filters a non-overseer self view', async () => {
+test('gradebookoverview never date-filters a non-staff user self view', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
       createMockSupabase({
@@ -539,4 +545,37 @@ test('gradebookoverview never date-filters a non-overseer self view', async () =
   const body = await response.json();
   assert.equal(body.rows.length, 1);
   assert.equal(body.rows[0].learnerId, 'u-old');
+});
+
+test('gradebookoverview marks course staff rows for staff requesters only', async () => {
+  let client;
+  const buildHandler = (user, roles) =>
+    createMasteryOverviewHandler({
+      createSupabaseClientFromAuthHeader: () => {
+        client = createMockSupabase({
+          user,
+          dataMap: {
+            role: roles,
+            enrollment: [
+              { id: 'e1', learnerId: 'u1', catalogId: 'course-1', progress: {} },
+              { id: 'e2', learnerId: 'mentor-1', catalogId: 'course-1', progress: {} },
+            ],
+            user: [{ id: 'u1', name: 'Learner One' }, { id: 'mentor-1', name: 'Mentor One' }],
+            // The database decides who is staff (root roles are hidden from editors/mentors by RLS).
+            rpc: { course_enrolled_staff_ids: ['mentor-1'] },
+          },
+        });
+        return client;
+      },
+      getEnv: (key) => ({ SUPABASE_URL: 'x', SUPABASE_SERVICE_ROLE_KEY: 'y' })[key],
+    });
+
+  const editor = await (await buildHandler({ id: 'editor-1' }, [{ user: 'editor-1', right: 'editor', object: 'course-1' }])(makeRequest({ courseId: 'course-1' }))).json();
+  assert.deepEqual(Object.fromEntries(editor.rows.map((row) => [row.learnerId, row.isStaff])), { u1: false, 'mentor-1': true });
+  assert.deepEqual(client.rpcCalls, [{ name: 'course_enrolled_staff_ids', args: { p_catalog_id: 'course-1' } }]);
+
+  // A learner reading their own row gets no flag and triggers no staff lookup.
+  const learner = await (await buildHandler({ id: 'u1' }, [])(makeRequest({ courseId: 'course-1' }))).json();
+  assert.equal(learner.rows[0].isStaff, undefined);
+  assert.deepEqual(client.rpcCalls, []);
 });

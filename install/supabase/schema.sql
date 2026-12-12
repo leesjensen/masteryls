@@ -83,7 +83,7 @@ create table if not exists public.progress (
   details jsonb default '{}'::jsonb
 );
 
--- Attendance sessions. Only course overseers can read these rows because they hold the
+-- Attendance sessions. Only course staff can read these rows because they hold the
 -- check-in code. Learners record attendance through the record_attendance RPC, which writes
 -- a progress row of type 'attendance' with interactionId = attendance.id.
 -- questions: [{ id, type: 'multiple-choice', prompt, choices: [] }]
@@ -423,7 +423,7 @@ as $$
 declare
   v_session public.attendance%rowtype;
 begin
-  if not public.auth_oversees_course(auth.uid(), p_catalog_id) then
+  if not public.auth_is_course_staff(auth.uid(), p_catalog_id) then
     raise exception 'User is not authorized to take attendance for this course';
   end if;
 
@@ -457,7 +457,7 @@ as $$
 declare
   v_session public.attendance%rowtype;
 begin
-  if not public.auth_oversees_course(auth.uid(), p_catalog_id) then
+  if not public.auth_is_course_staff(auth.uid(), p_catalog_id) then
     raise exception 'User is not authorized to take attendance for this course';
   end if;
 
@@ -495,7 +495,7 @@ begin
     raise exception 'Attendance session not found';
   end if;
 
-  if not public.auth_oversees_course(auth.uid(), v_session."catalogId") then
+  if not public.auth_is_course_staff(auth.uid(), v_session."catalogId") then
     raise exception 'User is not authorized to take attendance for this course';
   end if;
 
@@ -576,15 +576,17 @@ end;
 $$;
 
 -- RPC: attendance sessions for a course (without codes) with attendee counts. Available to
--- enrolled learners and course overseers so attendance history can be graphed. When p_section_id is
+-- enrolled learners and course staff so attendance history can be graphed. When p_section_id is
 -- given the result is scoped to that section (sessions and the enrolledCount denominator), so the
 -- learner chart can show an honest "attended N of M"; null returns the whole course.
+-- Attendance is for learners only: course staff (public.course_staff_ids) are never counted in the
+-- enrolled denominator, attendee counts, or answer tallies.
 drop function if exists public.attendance_sessions(uuid);
 drop function if exists public.attendance_sessions(uuid, uuid);
+drop function if exists public.attendance_sessions(uuid, uuid, boolean);
 create or replace function public.attendance_sessions(
   p_catalog_id uuid,
-  p_section_id uuid default null,
-  p_exclude_course_staff boolean default false
+  p_section_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -594,9 +596,10 @@ set search_path = public
 as $$
 declare
   v_user_id uuid := auth.uid();
+  v_staff uuid[] := public.course_staff_ids(p_catalog_id);
 begin
   if not (
-    public.auth_oversees_course(v_user_id, p_catalog_id)
+    public.auth_is_course_staff(v_user_id, p_catalog_id)
     or exists (select 1 from public.enrollment where "catalogId" = p_catalog_id and "learnerId" = v_user_id)
   ) then
     raise exception 'User is not authorized to view attendance for this course';
@@ -607,12 +610,7 @@ begin
       select count(*) from public.enrollment e
       where e."catalogId" = p_catalog_id
         and (p_section_id is null or e."sectionId" = p_section_id)
-        and (not p_exclude_course_staff or not exists (
-          select 1 from public.role r
-          where r."user" = e."learnerId"
-            and r."right" in ('editor', 'mentor')
-            and r.object = p_catalog_id
-        ))
+        and e."learnerId" <> all(v_staff)
     ),
     'sessions', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -626,12 +624,7 @@ begin
           where p."catalogId" = a."catalogId"
             and p.type = 'attendance'
             and p."interactionId" = a.id
-            and (not p_exclude_course_staff or not exists (
-              select 1 from public.role r
-              where r."user" = p."userId"
-                and r."right" in ('editor', 'mentor')
-                and r.object = p_catalog_id
-            ))
+            and p."userId" <> all(v_staff)
         ),
         -- Per-question answer counts for this session: { [questionId]: { [choice]: count } }.
         -- Lets the attendance charts show how the class answered the wellness question.
@@ -646,12 +639,7 @@ begin
               where p."catalogId" = a."catalogId"
                 and p.type = 'attendance'
                 and p."interactionId" = a.id
-                and (not p_exclude_course_staff or not exists (
-                  select 1 from public.role r
-                  where r."user" = p."userId"
-                    and r."right" in ('editor', 'mentor')
-                    and r.object = p_catalog_id
-                ))
+                and p."userId" <> all(v_staff)
               group by kv.key, kv.value
             ) ans
             group by ans.qid
@@ -783,6 +771,8 @@ declare
   v_event_counts jsonb := '[]'::jsonb;
   v_recent_events jsonb := '[]'::jsonb;
   v_essay_examples jsonb := '[]'::jsonb;
+  -- Course/section pulses describe learners only; staff activity never counts.
+  v_staff uuid[] := public.course_staff_ids(p_catalog_id);
 begin
   if not public.auth_manages_course(auth.uid(), p_catalog_id) then
     raise exception 'Not authorized to generate course progress evidence';
@@ -799,12 +789,7 @@ begin
     into v_event_count, v_learner_count
   from public.progress p
   where p."catalogId" = p_catalog_id
-    and not exists (
-      select 1 from public.role r
-      where r."user" = p."userId"
-        and r."right" in ('editor', 'mentor')
-        and r.object = p_catalog_id
-    )
+    and p."userId" <> all(v_staff)
     and (p_start_at is null or p."createdAt" >= p_start_at)
     and (p_end_at is null or p."createdAt" <= p_end_at)
     and (p_section_id is null or exists (
@@ -818,12 +803,7 @@ begin
     select coalesce(p.type, 'unknown') as event_type, count(*) as event_count
     from public.progress p
     where p."catalogId" = p_catalog_id
-      and not exists (
-        select 1 from public.role r
-        where r."user" = p."userId"
-          and r."right" in ('editor', 'mentor')
-          and r.object = p_catalog_id
-      )
+      and p."userId" <> all(v_staff)
       and (p_start_at is null or p."createdAt" >= p_start_at)
       and (p_end_at is null or p."createdAt" <= p_end_at)
       and (p_section_id is null or exists (
@@ -843,12 +823,7 @@ begin
     left join public.enrollment e on e.id = p."enrollmentId"
     left join public.section s on s.id = e."sectionId"
     where p."catalogId" = p_catalog_id
-      and not exists (
-        select 1 from public.role r
-        where r."user" = p."userId"
-          and r."right" in ('editor', 'mentor')
-          and r.object = p_catalog_id
-      )
+      and p."userId" <> all(v_staff)
       and (p_start_at is null or p."createdAt" >= p_start_at)
       and (p_end_at is null or p."createdAt" <= p_end_at)
       and (p_section_id is null or exists (
@@ -873,12 +848,7 @@ begin
     left join public.enrollment e on e.id = p."enrollmentId"
     left join public.section s on s.id = e."sectionId"
     where p."catalogId" = p_catalog_id
-      and not exists (
-        select 1 from public.role r
-        where r."user" = p."userId"
-          and r."right" in ('editor', 'mentor')
-          and r.object = p_catalog_id
-      )
+      and p."userId" <> all(v_staff)
       and p.type = 'quizSubmit'
       and p.details->>'type' = 'essay'
       and nullif(btrim(p.details->>'essay'), '') is not null
@@ -910,7 +880,7 @@ grant execute on function public.pulse_progress_evidence(uuid, timestamptz, time
 -- Aggregate topic views and completed interactions for the Metrics tab, within an optional time range
 -- and optional section/learner filter, scoped to one course. Only per-topic aggregates cross the wire,
 -- never the raw rows (which can run to tens of thousands).
--- Overseers (root/editor/mentor) may view any learner/section; a non-overseer is forced to their own
+-- Staff (root/editor/mentor) may view any learner/section; a non-staff user is forced to their own
 -- rows (and cannot section-filter). All course members count toward the totals, staff included.
 --
 -- Performance (fixed statement timeouts): the earlier version filtered a learner by `progress.userId`
@@ -937,7 +907,7 @@ security definer
 set search_path = public
 as $$
 declare
-  v_overseer boolean;
+  v_is_staff boolean;
   v_start timestamptz := coalesce(p_start_at, '-infinity'::timestamptz);
   v_end timestamptz := coalesce(p_end_at, 'infinity'::timestamptz);
   v_enrollment_ids uuid[];
@@ -948,9 +918,9 @@ declare
   v_total_interactions bigint := 0;
   v_total_videos bigint := 0;
 begin
-  v_overseer := public.auth_oversees_course(auth.uid(), p_catalog_id);
+  v_is_staff := public.auth_is_course_staff(auth.uid(), p_catalog_id);
 
-  if not v_overseer then
+  if not v_is_staff then
     -- A learner may only see their own metrics; any section filter is ignored for them.
     if p_learner_id is not null and p_learner_id <> auth.uid() then
       raise exception 'Not authorized to view other learners'' metrics';
@@ -1041,8 +1011,8 @@ $$;
 revoke all on function public.topic_views_evidence(uuid, timestamptz, timestamptz, uuid, uuid) from public, anon;
 grant execute on function public.topic_views_evidence(uuid, timestamptz, timestamptz, uuid, uuid) to authenticated;
 
--- Security helper: true when user can oversee a specific course without editing it
-create or replace function public.auth_oversees_course(uid uuid, catalog_id uuid)
+-- Security helper: true when user is course staff (root, or an editor/mentor of the course)
+create or replace function public.auth_is_course_staff(uid uuid, catalog_id uuid)
 returns boolean
 language sql
 stable
@@ -1061,8 +1031,46 @@ as $$
   );
 $$;
 
--- Security helper: true when user can oversee a course that the target learner is enrolled in
-create or replace function public.auth_oversees_enrolled_user(uid uuid, target_user_id uuid)
+-- Course staff = root users plus the course's editors and mentors (the same people
+-- auth_is_course_staff admits). Internal: used by the learner-only rollups (attendance_sessions,
+-- pulse_progress_evidence), which run for learners too, so it has no caller check and is not
+-- executable by clients. Returns every root user, so it is never exposed directly.
+create or replace function public.course_staff_ids(p_catalog_id uuid)
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(array_agg(distinct r."user"), '{}'::uuid[])
+  from public.role r
+  where r."right" = 'root'
+     or (r."right" in ('editor', 'mentor') and r.object = p_catalog_id);
+$$;
+revoke all on function public.course_staff_ids(uuid) from public, anon, authenticated;
+
+-- RPC: which of a course's enrolled users are staff, for the roster (masteryoverview marks those
+-- rows isStaff). Only course staff may ask, and only enrolled users are returned (never the full
+-- list of root users). Role RLS hides root roles from editors and mentors, so this is the one
+-- place that answer comes from.
+create or replace function public.course_enrolled_staff_ids(p_catalog_id uuid)
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(array_agg(distinct e."learnerId"), '{}'::uuid[])
+  from public.enrollment e
+  where e."catalogId" = p_catalog_id
+    and public.auth_is_course_staff(auth.uid(), p_catalog_id)
+    and e."learnerId" = any(public.course_staff_ids(p_catalog_id));
+$$;
+revoke all on function public.course_enrolled_staff_ids(uuid) from public, anon;
+grant execute on function public.course_enrolled_staff_ids(uuid) to authenticated;
+
+-- Security helper: true when user is staff of a course that the target learner is enrolled in
+create or replace function public.auth_is_staff_for_user(uid uuid, target_user_id uuid)
 returns boolean
 language sql
 stable
@@ -1073,7 +1081,7 @@ as $$
     select 1
     from public.enrollment e
     where e."learnerId" = target_user_id
-      and public.auth_oversees_course(uid, e."catalogId")
+      and public.auth_is_course_staff(uid, e."catalogId")
   );
 $$;
 
@@ -1123,14 +1131,14 @@ grant execute on function public.auth_is_root(uuid) to authenticated;
 grant execute on function public.auth_is_editor(uuid) to authenticated;
 grant execute on function public.auth_is_mentor(uuid) to authenticated;
 grant execute on function public.auth_manages_course(uuid, uuid) to authenticated;
-grant execute on function public.auth_oversees_course(uuid, uuid) to authenticated;
-grant execute on function public.auth_oversees_enrolled_user(uuid, uuid) to authenticated;
+grant execute on function public.auth_is_course_staff(uuid, uuid) to authenticated;
+grant execute on function public.auth_is_staff_for_user(uuid, uuid) to authenticated;
 grant execute on function public.record_progress_event(uuid, uuid, uuid, uuid, uuid, text, integer, jsonb, jsonb, boolean) to authenticated;
 grant execute on function public.open_attendance(uuid, jsonb) to authenticated;
 grant execute on function public.open_attendance(uuid, uuid, jsonb) to authenticated;
 grant execute on function public.close_attendance(uuid) to authenticated;
 grant execute on function public.record_attendance(uuid, text, jsonb) to authenticated;
-grant execute on function public.attendance_sessions(uuid, uuid, boolean) to authenticated;
+grant execute on function public.attendance_sessions(uuid, uuid) to authenticated;
 
 -- Define table grants by first revoking everything
 revoke all on table public.catalog from public, anon, authenticated;
@@ -1165,7 +1173,7 @@ grant select, insert, update, delete on table public.topic to authenticated;
 -- Authenticated users can attempt read/write progress records (RLS will narrow to self)
 grant select, insert, update, delete on table public.progress to authenticated;
 
--- Attendance sessions are created and closed through RPCs; RLS narrows reads to overseers.
+-- Attendance sessions are created and closed through RPCs; RLS narrows reads to course staff.
 grant select on table public.attendance to authenticated;
 
 -- Term/Schedule/Section are publicly readable (pre-enrollment learners pick a section; anyone can
@@ -1207,6 +1215,7 @@ drop policy if exists "Root manages all" on public.catalog;
 drop policy if exists "User manage self" on public."user";
 drop policy if exists "Editor reads all users" on public."user";
 drop policy if exists "Course overseer reads enrolled users" on public."user";
+drop policy if exists "Course staff reads enrolled users" on public."user";
 drop policy if exists "Root manages all" on public."user";
 drop policy if exists "User read self" on public.role;
 drop policy if exists "Course editor reads course roles" on public.role;
@@ -1216,6 +1225,7 @@ drop policy if exists "Course editor deletes course roles" on public.role;
 drop policy if exists "Root manages all" on public.role;
 drop policy if exists "User manage self" on public.enrollment;
 drop policy if exists "Course overseer reads course enrollments" on public.enrollment;
+drop policy if exists "Course staff reads course enrollments" on public.enrollment;
 drop policy if exists "Root manages all" on public.enrollment;
 drop policy if exists "User read all" on public.topic;
 drop policy if exists "Course editor manages topics" on public.topic;
@@ -1225,8 +1235,10 @@ drop policy if exists "Allow users to read their own progress" on public.progres
 drop policy if exists "Allow users to delete their own notes" on public.progress;
 drop policy if exists "Editor reads all users progress" on public.progress;
 drop policy if exists "Editor reads managed course progress" on public.progress;
+drop policy if exists "Course staff reads course progress" on public.progress;
 drop policy if exists "Root manages all" on public.progress;
 drop policy if exists "Course overseer reads attendance" on public.attendance;
+drop policy if exists "Course staff reads attendance" on public.attendance;
 drop policy if exists "World read all" on public.term;
 drop policy if exists "Course editor manages term" on public.term;
 drop policy if exists "Root manages all" on public.term;
@@ -1296,11 +1308,11 @@ for select
 to authenticated
 using (public.auth_is_editor(auth.uid()));
 
-create policy "Course overseer reads enrolled users"
+create policy "Course staff reads enrolled users"
 on public."user"
 for select
 to authenticated
-using (public.auth_oversees_enrolled_user(auth.uid(), id));
+using (public.auth_is_staff_for_user(auth.uid(), id));
 
 create policy "Root manages all"
 on public."user"
@@ -1393,11 +1405,11 @@ to authenticated
 using (auth.uid() = "learnerId")
 with check (auth.uid() = "learnerId");
 
-create policy "Course overseer reads course enrollments"
+create policy "Course staff reads course enrollments"
 on public.enrollment
 for select
 to authenticated
-using (public.auth_oversees_course(auth.uid(), "catalogId"));
+using (public.auth_is_course_staff(auth.uid(), "catalogId"));
 
 create policy "Root manages all"
 on public.enrollment
@@ -1454,11 +1466,11 @@ for delete
 to authenticated
 using (auth.uid() = "userId" and type = 'note');
 
-create policy "Editor reads managed course progress"
+create policy "Course staff reads course progress"
 on public.progress
 for select
 to authenticated
-using (public.auth_oversees_course(auth.uid(), "catalogId"));
+using (public.auth_is_course_staff(auth.uid(), "catalogId"));
 
 create policy "Root manages all"
 on public.progress
@@ -1471,13 +1483,13 @@ with check (public.auth_is_root(auth.uid()));
 ----------------------- Policies: Attendance
 
 
--- Sessions hold the check-in code, so only course overseers (and root) can read them.
+-- Sessions hold the check-in code, so only course staff can read them.
 -- Writes go through the open_attendance/close_attendance RPCs.
-create policy "Course overseer reads attendance"
+create policy "Course staff reads attendance"
 on public.attendance
 for select
 to authenticated
-using (public.auth_oversees_course(auth.uid(), "catalogId"));
+using (public.auth_is_course_staff(auth.uid(), "catalogId"));
 
 
 ----------------------- Policies: Term / Schedule / Section
@@ -1507,15 +1519,15 @@ create policy "Root manages all" on public.section for all to authenticated
   using (public.auth_is_root(auth.uid())) with check (public.auth_is_root(auth.uid()));
 
 create policy "Pulse readers" on public.pulse for select to authenticated using (
-  -- Any course overseer (root/editor/mentor) can read all pulses, course/section included; a learner
+  -- Any course staff member (root/editor/mentor) can read all pulses, course/section included; a learner
   -- can read only learner-target pulses tied to their own enrollment.
-  public.auth_oversees_course(auth.uid(), "catalogId")
+  public.auth_is_course_staff(auth.uid(), "catalogId")
   or ("targetType" = 'learner' and exists (select 1 from public.enrollment e where e.id = "enrollmentId" and e."learnerId" = auth.uid()))
 );
 create policy "Pulse creators" on public.pulse for insert to authenticated with check (
   "createdBy" = auth.uid() and (
     public.auth_manages_course(auth.uid(), "catalogId")
-    or ("targetType" = 'learner' and public.auth_oversees_course(auth.uid(), "catalogId"))
+    or ("targetType" = 'learner' and public.auth_is_course_staff(auth.uid(), "catalogId"))
     or ("targetType" = 'learner' and exists (select 1 from public.enrollment e where e.id = "enrollmentId" and e."catalogId" = "catalogId" and e."learnerId" = auth.uid() and e."learnerId" = "targetId"))
   )
 );
@@ -1569,7 +1581,9 @@ with check (
   )
 );
 
--- Learner reads own; course overseer (root/editor/mentor) reads anyone enrolled in courses they oversee.
+-- Learner reads own; course staff (root/editor/mentor) read anyone enrolled in their courses.
+-- The name says "manager", but this policy admits all course staff (auth_is_course_staff). It can't be
+-- renamed: storage.objects belongs to Supabase, so neither the SQL editor nor the dashboard may alter it.
 create policy "submissions: learner or course manager reads"
 on storage.objects for select
 to authenticated
@@ -1578,7 +1592,7 @@ using (
   and exists (
     select 1 from public.enrollment e
     where e.id = public.submission_enrollment_id(name)
-      and (e."learnerId" = auth.uid() or public.auth_oversees_course(auth.uid(), e."catalogId"))
+      and (e."learnerId" = auth.uid() or public.auth_is_course_staff(auth.uid(), e."catalogId"))
   )
 );
 
@@ -1653,6 +1667,8 @@ using (
   )
 );
 
+-- Admits all course staff despite the "manager" name; kept because storage.objects policies can't be
+-- renamed on this project (see the submissions read policy above).
 create policy "dra-state: learner or manager reads"
 on storage.objects for select
 to authenticated
@@ -1661,7 +1677,7 @@ using (
   and exists (
     select 1 from public.enrollment e
     where e.id = public.dra_state_enrollment_id(name)
-      and (e."learnerId" = auth.uid() or public.auth_oversees_course(auth.uid(), e."catalogId"))
+      and (e."learnerId" = auth.uid() or public.auth_is_course_staff(auth.uid(), e."catalogId"))
   )
 );
 

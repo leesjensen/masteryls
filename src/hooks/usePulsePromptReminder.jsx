@@ -26,9 +26,9 @@ export function writePulsePromptState(service, courseId, patch) {
 
 /**
  * Decides whether to show the learner self-pulse reminder for the current course, and exposes its
- * actions. Fires for the enrolled user themselves (including course overseers with their own
- * enrollment, but not while observing), within their dated schedule window, when reminders aren't
- * opted out, and the last pulse is at least seven days old.
+ * actions. Fires only for a learner in their own enrollment (never for course staff, and never while
+ * observing), within their dated schedule window, when reminders aren't opted out, and the last
+ * pulse is at least seven days old.
  */
 export default function usePulsePromptReminder({ courseOps, learningSession }) {
   const isOnline = useOnlineStatus();
@@ -40,10 +40,10 @@ export default function usePulsePromptReminder({ courseOps, learningSession }) {
   const course = learningSession?.course;
   const user = courseOps?.user;
 
-  // Nudge the enrolled user themselves, including mentors/editors/root who also have an
-  // enrollment. Never prompt an overseer while they are observing someone else's enrollment.
-  const isOwnLearner = Boolean(user && enrollment && enrollment.learnerId === user.id && !learningSession?.observeMode);
-  const pulsePromptsDisabled = arePulseRemindersDisabled(enrollment, user, course?.id);
+  // Pulses are for learners only: course staff (root/editor/mentor) are never prompted, enrolled or
+  // not, and observing someone else's enrollment never prompts.
+  const isOwnLearner = Boolean(user && enrollment && enrollment.learnerId === user.id && !learningSession?.observeMode && !user.isStaff?.(course?.id));
+  const pulsePromptsDisabled = arePulseRemindersDisabled(enrollment);
 
   const scheduleActive = React.useMemo(() => {
     if (!enrollment?.sectionId || !course) return false;
@@ -96,13 +96,9 @@ export default function usePulsePromptReminder({ courseOps, learningSession }) {
     setVisible(false);
     // Navigate to the pulse view AND auto-start the pulse there (one-shot `take=1`). Generating here
     // in the classroom would abort the request on navigation, so the pulse page kicks it off instead.
-    // An enrolled overseer (mentor/editor/root) lands on the ROSTER at /mastery, which has no self
-    // pulse view and ignores ?tab/take — so send them to their OWN learner pulse view, where the
-    // deep-link opens the Pulses tab and the one-shot take fires. A plain learner already gets that
-    // view at /mastery, so keep their path unchanged.
-    if (!course?.id || !user?.id) return;
-    const base = user.canOverseeCourse?.(course.id) ? `/course/${course.id}/mastery/learner/${user.id}` : `/course/${course.id}/mastery`;
-    navigate(`${base}?tab=pulses&take=1`);
+    // Only learners are prompted, and a learner's /mastery is their own learner view.
+    if (!course?.id) return;
+    navigate(`/course/${course.id}/mastery?tab=pulses&take=1`);
   };
   const snooze = () => {
     writePulsePromptState(courseOps.service, course?.id, { nextPromptAt: Date.now() + PULSE_PROMPT_COOLDOWN_MS });

@@ -677,7 +677,7 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
       messages: [],
     };
     const turnId = crypto.randomUUID();
-    // Overseer-only paste annotation (learner never sees it); omit when there was no paste.
+    // Staff-only paste annotation (learner never sees it); omit when there was no paste.
     const userMessage = { role: 'user', text, stage: activeStage, turnId, ...messagePasteFields(meta, text) };
     const withUser = [...(currentConversation.messages || []), userMessage];
     applyStateUpdate({

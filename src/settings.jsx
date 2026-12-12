@@ -128,7 +128,7 @@ export default function Settings({ courseOps, user, course }) {
   }, [course.id, courseOps.service, showAlert, user]);
 
   useEffect(() => {
-    if (user?.isEditor(course.id) || user?.isRoot()) {
+    if (user?.canManageCourse(course.id)) {
       fetchMentors();
       return;
     }
@@ -487,8 +487,8 @@ export default function Settings({ courseOps, user, course }) {
   }
 
   const editorVisible = user.isEditor(course.id);
-  const canManageMentors = user.isEditor(course.id) || user.isRoot();
-  const canManageEnrollments = user.isEditor(course.id) || user.isRoot();
+  const canManageMentors = user.canManageCourse(course.id);
+  const canManageEnrollments = user.canManageCourse(course.id);
   const editorsCount = selectedEditors.length;
   const mentorsCount = selectedMentors.length;
   const learnersCount = selectedLearners.length;

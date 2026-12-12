@@ -106,10 +106,10 @@ export default function LearnerMasteryView({ courseOps, startObserveSession = nu
   courseOpsRef.current = courseOps;
 
   const user = courseOps?.user;
-  const canObserve = React.useMemo(() => Boolean(user && selectedCourseId && user.canOverseeCourse?.(selectedCourseId) && typeof startObserveSession === 'function'), [user, selectedCourseId, startObserveSession]);
-  // Overseers (root/editor/mentor) get overseer-only affordances here, e.g. the Canvas
+  const canObserve = React.useMemo(() => Boolean(user && selectedCourseId && user.isStaff?.(selectedCourseId) && typeof startObserveSession === 'function'), [user, selectedCourseId, startObserveSession]);
+  // Staff (root/editor/mentor) get staff-only affordances here, e.g. the Canvas
   // grades link. The attendance chart itself is the same learner view everyone sees.
-  const isOverseer = React.useMemo(() => Boolean(user && selectedCourseId && user.canOverseeCourse?.(selectedCourseId)), [user, selectedCourseId]);
+  const isStaff = React.useMemo(() => Boolean(user && selectedCourseId && user.isStaff?.(selectedCourseId)), [user, selectedCourseId]);
   const selectedLearnerSummary = React.useMemo(() => deriveProgressSummary(selectedLearner?.progress, selectedCourse), [selectedCourse, selectedLearner]);
 
   function onObserveLearner() {
@@ -139,7 +139,7 @@ export default function LearnerMasteryView({ courseOps, startObserveSession = nu
     const catalog = courseOpsRef.current?.service?.courseCatalog?.() || [];
     if (!user) return [];
     if (user.isRoot()) return catalog;
-    return catalog.filter((entry) => user.canOverseeCourse?.(entry.id) || enrolledCourseIds.has(entry.id));
+    return catalog.filter((entry) => user.isStaff?.(entry.id) || enrolledCourseIds.has(entry.id));
   }, [enrolledCourseIds, user]);
 
   React.useEffect(() => {
@@ -262,15 +262,15 @@ export default function LearnerMasteryView({ courseOps, startObserveSession = nu
     setCanvasGrades({ loading: false, loaded: false, found: false, overall: null, assignments: [], error: null });
   }, [selectedCourseId, routeLearnerId]);
 
-  // When an overseer views a learner in a Canvas-linked course, resolve the learner's Canvas
+  // When a staff member views a learner in a Canvas-linked course, resolve the learner's Canvas
   // user id (server-side) so we can link straight to their Canvas grades page. Hidden when the
-  // course isn't linked, the viewer isn't an overseer, or the learner isn't in the Canvas course.
+  // course isn't linked, the viewer isn't a staff member, or the learner isn't in the Canvas course.
   React.useEffect(() => {
     let cancelled = false;
     const canvasCourseId = selectedCourse?.externalRefs?.canvasCourseId;
     const learnerEmail = selectedLearner?.learnerEmail;
 
-    if (!isOverseer || !canvasCourseId || !learnerEmail) {
+    if (!isStaff || !canvasCourseId || !learnerEmail) {
       setCanvasGradesUrl(null);
       return undefined;
     }
@@ -295,7 +295,7 @@ export default function LearnerMasteryView({ courseOps, startObserveSession = nu
     return () => {
       cancelled = true;
     };
-  }, [isOverseer, selectedCourse?.externalRefs?.canvasCourseId, selectedLearner?.learnerEmail, selectedCourseId]);
+  }, [isStaff, selectedCourse?.externalRefs?.canvasCourseId, selectedLearner?.learnerEmail, selectedCourseId]);
 
   React.useEffect(() => {
     if (chartMode !== 'dailyActivity' || !selectedCourseId || !routeLearnerId || activityLoaded) return;
@@ -502,7 +502,7 @@ export default function LearnerMasteryView({ courseOps, startObserveSession = nu
 
   return (
     <div className="w-full min-w-0 max-w-7xl mx-auto self-start p-4 flex flex-col gap-4">
-      {isOverseer && (
+      {isStaff && (
         <div>
           <a
             href={`/course/${selectedCourseId}/mastery`}
@@ -589,7 +589,7 @@ export default function LearnerMasteryView({ courseOps, startObserveSession = nu
       )}
 
       {!loading && selectedLearner && chartMode === 'pulses' && (
-        <PulseArchive courseOps={courseOps} course={selectedCourse} targetType="learner" targetId={selectedLearner.learnerId || routeLearnerId} targetName={selectedLearner.learnerName || selectedLearner.learnerEmail || 'Learner'} enrollmentId={selectedLearner.enrollmentId} learnerRow={selectedLearner} canEdit={Boolean(user?.isRoot?.() || user?.isEditor?.(selectedCourseId))} canGenerateFeedback={isOverseer} evidence={{ masteryPercent: selectedLearnerDisplaySummary.mastery, completedTopics: selectedLearnerDisplaySummary.completedTopics, examCompleted: selectedLearnerSummary.examCompletedCount, projectSubmits: selectedLearnerSummary.projectSubmittedCount, sectionId: selectedLearner.sectionId, progress: selectedLearner.progress }} />
+        <PulseArchive courseOps={courseOps} course={selectedCourse} targetType="learner" targetId={selectedLearner.learnerId || routeLearnerId} targetName={selectedLearner.learnerName || selectedLearner.learnerEmail || 'Learner'} enrollmentId={selectedLearner.enrollmentId} learnerRow={selectedLearner} canEdit={Boolean(user?.canManageCourse?.(selectedCourseId))} canGenerateFeedback={isStaff} evidence={{ masteryPercent: selectedLearnerDisplaySummary.mastery, completedTopics: selectedLearnerDisplaySummary.completedTopics, examCompleted: selectedLearnerSummary.examCompletedCount, projectSubmits: selectedLearnerSummary.projectSubmittedCount, sectionId: selectedLearner.sectionId, progress: selectedLearner.progress }} />
       )}
 
       {!loading && instructionTopicSummaries.length > 0 && chartMode !== 'topicActivity' && chartMode !== 'pulses' && (

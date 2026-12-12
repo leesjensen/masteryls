@@ -2,19 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { arePulseRemindersDisabled, isWithinScheduleWindow, shouldPromptForPulse } from './pulsePromptSchedule.js';
 
-test('pulse reminder defaults are off for course overseers and on for other users', () => {
-  const overseer = { canOverseeCourse: (courseId) => courseId === 'course-1' };
-  const learner = { canOverseeCourse: () => false };
-  assert.equal(arePulseRemindersDisabled({ settings: {} }, overseer, 'course-1'), true);
-  assert.equal(arePulseRemindersDisabled({ settings: {} }, learner, 'course-1'), false);
-  assert.equal(arePulseRemindersDisabled({ settings: {} }, overseer, 'course-2'), false);
-});
-
-test('an explicit pulse reminder preference overrides the role default', () => {
-  const overseer = { canOverseeCourse: () => true };
-  const learner = { canOverseeCourse: () => false };
-  assert.equal(arePulseRemindersDisabled({ settings: { pulsePromptsDisabled: false } }, overseer, 'course-1'), false);
-  assert.equal(arePulseRemindersDisabled({ settings: { pulsePromptsDisabled: true } }, learner, 'course-1'), true);
+test('pulse reminders are on unless the learner turned them off', () => {
+  assert.equal(arePulseRemindersDisabled({ settings: {} }), false);
+  assert.equal(arePulseRemindersDisabled(null), false);
+  assert.equal(arePulseRemindersDisabled({ settings: { pulsePromptsDisabled: false } }), false);
+  assert.equal(arePulseRemindersDisabled({ settings: { pulsePromptsDisabled: true } }), true);
 });
 
 test('isWithinScheduleWindow requires a dated window that includes today', () => {

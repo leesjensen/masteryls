@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseScheduleMarkdown } from './scheduleMarkdown.js';
-import { decoratePulseProgressEvidence, excludePulseStaffRows, getPulseScheduleDueItems, reconcilePulseCanvasAssignments, reconcileScheduleDeadlinesWithCanvas, resolvePulseScheduleDate, summarizeCanvasRosterGrades, summarizePulseAttendance } from './pulseEvidence.js';
+import { decoratePulseProgressEvidence, excludeStaffRows, getPulseScheduleDueItems, reconcilePulseCanvasAssignments, reconcileScheduleDeadlinesWithCanvas, resolvePulseScheduleDate, summarizeCanvasRosterGrades, summarizePulseAttendance } from './pulseEvidence.js';
 
-test('course pulse roster exclusion removes enrolled course editors and mentors', () => {
-  const result = excludePulseStaffRows([
-    { learnerId: 'learner-1' },
-    { learnerId: 'editor-1' },
-    { learnerId: 'mentor-1' },
-  ], ['editor-1', 'mentor-1']);
+test('course pulse roster exclusion removes rows marked as course staff', () => {
+  const result = excludeStaffRows([
+    { learnerId: 'learner-1', isStaff: false },
+    { learnerId: 'editor-1', isStaff: true },
+    { learnerId: 'learner-2' },
+  ]);
 
-  assert.deepEqual(result, { rows: [{ learnerId: 'learner-1' }], excludedCount: 2 });
+  assert.deepEqual(result, { rows: [{ learnerId: 'learner-1', isStaff: false }, { learnerId: 'learner-2' }], excludedCount: 1 });
 });
 
 test('pulse schedule dates parse display dates and filter against term bounds as calendar dates', () => {

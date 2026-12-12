@@ -69,7 +69,7 @@ App --> CourseExportView : routes
 
 ClassroomView --> Instruction : uses
 ClassroomView --> SectionsAdminView : Terms & Sections TOC entry
-ClassroomView --> AttendanceAdmin : Attendance for overseers
+ClassroomView --> AttendanceAdmin : Attendance for staff
 ClassroomView --> AttendanceLearner : Attendance for learners
 Instruction --> DRAInstruction : DRA topic
 Instruction --> InterviewInstruction : Interview topic

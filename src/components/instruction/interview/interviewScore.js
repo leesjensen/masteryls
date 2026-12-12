@@ -101,7 +101,7 @@ export function findOpenInterviewRun(state) {
  * run** always wins (see findOpenInterviewRun): it must be completed before anything else can
  * start, and restoring a different run hid it — an unfinished final once got overwritten from
  * behind an old practice run (fixed bug). Otherwise a learner sees their selected practice run,
- * falling back to the final. An overseer who is *observing* arrived from that learner's final
+ * falling back to the final. A staff member who is *observing* arrived from that learner's final
  * evaluation (the "All evaluations" Observe handoff), so they see the final first, falling back
  * to a practice run only if there is no final. Returns null when the state holds no runs. Pure
  * so the selection is unit-tested.
@@ -147,7 +147,7 @@ export function summarizeInterviewRun(run, difficulty) {
 
 /**
  * Totals how many times the learner pasted content into the interview chat across every
- * session of a run (summing each user message's `pasteCount`). Surfaced only to overseers
+ * session of a run (summing each user message's `pasteCount`). Surfaced only to staff
  * (the "All evaluations" review and observe-mode transcript highlight); never shown to the
  * learner.
  */
@@ -157,7 +157,7 @@ export function countRunPastes(run) {
 
 /**
  * Paste totals for a whole run: `{ pasteCount, pastedWords, responseWords }` (pasted words vs. every
- * word the learner sent), via the shared `summarizeMessagePastes`. Overseer-only, like countRunPastes.
+ * word the learner sent), via the shared `summarizeMessagePastes`. Staff-only, like countRunPastes.
  */
 export function summarizeRunPastes(run) {
   const sessions = Array.isArray(run?.sessions) ? run.sessions : [];

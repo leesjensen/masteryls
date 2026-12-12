@@ -1061,7 +1061,7 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
   // Synthetic topic for the course Attendance view. Only available when attendance is enabled
   // in the course settings.
   // Attendance is enabled per section. True when any section of the course has it enabled - used by
-  // overseer views (roster/export) to decide whether to surface attendance at all.
+  // staff views (roster/export) to decide whether to surface attendance at all.
   function courseHasAttendance(course = learningSession?.course) {
     const cached = course?.id ? courseCache.current.get(course.id) || course : course;
     const sections = Array.isArray(cached?.sections) ? cached.sections : [];
@@ -1071,10 +1071,10 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
   function getAttendanceTopic(course = learningSession?.course) {
     if (!course?.id) return null;
     const observing = Boolean(observeSession?.active && observeSession?.courseId === course.id);
-    // Overseers (when not observing) always see the attendance affordance so they can reach the admin
-    // view to enable/open attendance per section. A learner - or an overseer observing a learner -
+    // Staff (when not observing) always see the attendance affordance so they can reach the admin
+    // view to enable/open attendance per section. A learner - or a staff member observing a learner -
     // sees it only when the (observed) learner's section has attendance enabled.
-    if (!observing && user?.canOverseeCourse?.(course.id)) {
+    if (!observing && user?.isStaff?.(course.id)) {
       return { id: 'attendance', title: 'Attendance', type: 'attendance', path: 'attendance', state: 'published' };
     }
     const sectionId = learningSession?.enrollment?.sectionId;
@@ -1090,20 +1090,20 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
   // see it. Synthetic topic - no GitHub content, so it carries a sentinel path.
   function getSectionsTopic(course = learningSession?.course) {
     if (!course?.id) return null;
-    if (!(user?.isRoot?.() || user?.isEditor?.(course.id))) return null;
+    if (!user?.canManageCourse?.(course.id)) return null;
     return { id: 'sections', title: 'Terms & Sections', type: 'sections', path: 'sections', state: 'published' };
   }
 
-  // Mastery renders in the classroom content pane (like Schedule/Sections). An overseer sees the
+  // Mastery renders in the classroom content pane (like Schedule/Sections). A staff member sees the
   // course roster; an enrolled learner sees their own progress. Synthetic topic - no GitHub content.
   function getMasteryTopic(course = learningSession?.course, enrollment = learningSession?.enrollment) {
     if (!course?.id || !user) return null;
-    if (!user.canOverseeCourse?.(course.id) && !enrollment) return null;
+    if (!user.isStaff?.(course.id) && !enrollment) return null;
     return { id: 'mastery', title: 'Mastery', type: 'mastery', path: 'mastery', state: 'published' };
   }
 
   // Returns the legacy schedule-file id a LEARNER is locked to via their section, or null when the
-  // viewer should see the full schedule picker (overseers, or no resolvable section). The learner's
+  // viewer should see the full schedule picker (staff, or no resolvable section). The learner's
   // section maps (via schedule.legacyFileId) to exactly one course.json schedule file; locking to it
   // reuses the existing file-descriptor/content-fetch machinery during the dual-read period.
   // The course's DB-backed schedule rows (the source of truth). When present, they drive schedule
@@ -1113,15 +1113,15 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
     return Array.isArray(cached?.schedules) ? cached.schedules.filter((row) => row && row.contentPath) : [];
   }
 
-  // The descriptor id a LEARNER is locked to via their section (null for an overseer picker). In DB
+  // The descriptor id a LEARNER is locked to via their section (null for a staff member picker). In DB
   // mode this is the schedule row's id; in legacy mode it is the matching course.json file id.
   function getLockedScheduleFileId(course, sectionIdOverride = null) {
     if (!course?.id) return null;
     // When observing a learner, lock to that learner's section schedule (learningSession.enrollment is
-    // the observed learner's enrollment). Otherwise overseers keep the picker to inspect sections, and
+    // the observed learner's enrollment). Otherwise staff keep the picker to inspect sections, and
     // a learner is locked to their own section.
     const observing = Boolean(observeSession?.active && observeSession?.courseId === course.id);
-    if (!observing && user?.canOverseeCourse?.(course.id)) return null;
+    if (!observing && user?.isStaff?.(course.id)) return null;
     const sectionId = sectionIdOverride ?? learningSession?.enrollment?.sectionId;
     if (!sectionId) return null;
     const cached = courseCache.current.get(course.id) || course;
@@ -1186,7 +1186,7 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
     }
 
     // A learner is locked to their section's schedule: expose only that one file so the read view
-    // and due-date sync use it and the picker cannot switch away. Overseers see all files.
+    // and due-date sync use it and the picker cannot switch away. Staff see all files.
     const lockedId = getLockedScheduleFileId(course, sectionIdOverride);
     if (lockedId) {
       const locked = resolvedFiles.find((file) => file.id === lockedId);
@@ -2164,8 +2164,8 @@ ${topicDescription || 'overview content placeholder'}`;
 
   // Attendance sessions for a course; pass a sectionId to scope sessions + the enrolledCount
   // denominator to that section (so the learner chart can show an honest "attended N of M").
-  async function getAttendanceSessions(courseId, sectionId = null, excludeCourseStaff = false) {
-    return service.getAttendanceSessions(courseId, sectionId, excludeCourseStaff);
+  async function getAttendanceSessions(courseId, sectionId = null) {
+    return service.getAttendanceSessions(courseId, sectionId);
   }
 
   // Enable/disable attendance for a section (editor/root only, enforced by RLS).
@@ -2195,10 +2195,6 @@ ${topicDescription || 'overview content placeholder'}`;
   async function deleteTerm(id) {
     await service.deleteTerm(id);
   }
-  async function getCourseStaffUserIds(courseId) {
-    return service.getCourseStaffUserIds(courseId);
-  }
-
   async function setEnrollmentSection(enrollmentId, sectionId) {
     await service.setEnrollmentSection(enrollmentId, sectionId);
   }
@@ -2234,7 +2230,7 @@ ${topicDescription || 'overview content placeholder'}`;
     const cleanTitle = (title || '').trim();
     if (!cleanTitle) throw new Error('Schedule title is required.');
     const token = user.getSetting('gitHubToken', courseId);
-    if (!(user.isEditor(courseId) || user.isRoot()) || !token) throw new Error('You do not have permission (and a GitHub token) to create schedules for this course.');
+    if (!user.canManageCourse(courseId) || !token) throw new Error('You do not have permission (and a GitHub token) to create schedules for this course.');
 
     const path = sanitizeSchedulePath(`${cleanTitle}-${Math.random().toString(36).slice(2, 6)}`);
     const rawUrl = `${course.links.gitHub.rawUrl}/${path}`;
@@ -2261,7 +2257,7 @@ ${topicDescription || 'overview content placeholder'}`;
     const course = await getCourse(courseId);
     if (!course) throw new Error('Course not found.');
     const token = user.getSetting('gitHubToken', courseId);
-    if (!(user.isEditor(courseId) || user.isRoot()) || !token) throw new Error('You do not have permission (and a GitHub token) to copy schedules for this course.');
+    if (!user.canManageCourse(courseId) || !token) throw new Error('You do not have permission (and a GitHub token) to copy schedules for this course.');
 
     const schedules = await service.getCourseSchedules(courseId);
     const source = schedules.find((s) => s.id === sourceScheduleId);
@@ -2303,7 +2299,7 @@ ${topicDescription || 'overview content placeholder'}`;
     const course = await getCourse(courseId);
     if (!course) throw new Error('Course not found.');
     const token = user.getSetting('gitHubToken', courseId);
-    if (!(user.isEditor(courseId) || user.isRoot()) || !token) throw new Error('You do not have permission (and a GitHub token) to delete schedules for this course.');
+    if (!user.canManageCourse(courseId) || !token) throw new Error('You do not have permission (and a GitHub token) to delete schedules for this course.');
 
     const [schedules, sections] = await Promise.all([service.getCourseSchedules(courseId), service.getCourseSections(courseId)]);
     const target = schedules.find((s) => s.id === scheduleId);
@@ -2806,7 +2802,7 @@ ${topicDescription || 'overview content placeholder'}`;
       onProgress('Summarizing class attendance…');
       try {
         const sessionGroups = await Promise.all(selectedSections.map(async (section) => {
-          const attendance = await service.getAttendanceSessions(course.id, section.id, true);
+          const attendance = await service.getAttendanceSessions(course.id, section.id);
           return { sectionId: section.id, enrolledCount: attendance.enrolledCount, sessions: attendance.sessions };
         }));
         evidence.sources.attendance = summarizePulseAttendance(sessionGroups, sections, dateBounds);
@@ -2944,7 +2940,7 @@ ${topicDescription || 'overview content placeholder'}`;
   }
 
   // Record that a pulse was generated. Observability (log + metric) fires for EVERY pulse; a
-  // progress-table audit row is written only when a learner takes their OWN pulse — an overseer
+  // progress-table audit row is written only when a learner takes their OWN pulse — a staff member
   // generating a learner/section/course pulse is not the learner's activity, and the progress RLS
   // only permits inserting a row for your own userId. A failed audit row never blocks the pulse.
   async function recordPulseGenerated({ course, targetType, targetId, enrollmentId, pulseType = 'pulse', termId = null, pulseId = null }) {
@@ -3487,7 +3483,6 @@ ${topicDescription || 'overview content placeholder'}`;
     deleteSection,
     deleteTerm,
     setEnrollmentSection,
-    getCourseStaffUserIds,
     getCourseSectionsAndSchedules,
     updateSchedule,
     createCourseSchedule,

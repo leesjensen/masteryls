@@ -7,11 +7,11 @@ import useTermFilter from '../../../hooks/useTermFilter';
 import { latestFinalInterviewEvaluations, sortEvaluationsByLearner } from '../../../utils/interviewReview';
 import { pastedWordsLabel } from '../../../utils/pasteStats';
 
-// Overseer-only navigator (root/editor/mentor) that pages through every learner's completed
+// Staff-only navigator (root/editor/mentor) that pages through every learner's completed
 // FINAL job-interview evaluation for the current topic. Data comes from the append-only
 // `progress` log (interviewUpdate rows already carry the full evaluation), joined to the
 // course roster for names — no extra storage reads and no schema change (the dra-state read
-// RLS and progress read RLS already admit course overseers). Results can be filtered by term
+// RLS and progress read RLS already admit course staff). Results can be filtered by term
 // (default: the current term), scoping to the learners whose section belongs to that term.
 export default function InterviewEvaluationReview({ courseOps, courseId, topicId, difficulty = 3, onObserve = null }) {
   const [loading, setLoading] = React.useState(true);
@@ -119,7 +119,7 @@ export default function InterviewEvaluationReview({ courseOps, courseId, topicId
         <div className="flex flex-wrap items-center gap-2">
           {current.pasteCount != null && (
             <span
-              title={`Pasted content into the interview chat ${current.pasteCount} time${current.pasteCount === 1 ? '' : 's'}${pastedShare ? ` (${pastedShare} sent were pasted)` : ''} (visible to overseers only)`}
+              title={`Pasted content into the interview chat ${current.pasteCount} time${current.pasteCount === 1 ? '' : 's'}${pastedShare ? ` (${pastedShare} sent were pasted)` : ''} (visible to staff only)`}
               className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${current.pasteCount > 0 ? 'border-amber-300 bg-amber-100 text-amber-800' : 'border-gray-200 bg-white text-gray-500'}`}
             >
               <ClipboardPaste size={13} /> {current.pasteCount} paste{current.pasteCount === 1 ? '' : 's'}{pastedShare ? ` · ${pastedShare}` : ''}

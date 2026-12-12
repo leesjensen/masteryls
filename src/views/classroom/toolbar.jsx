@@ -28,7 +28,7 @@ export default function Toolbar({ courseOps, user, learningSession, settings, ed
   const topicPath = (topic) => (topic ? `/course/${courseId}/topic/${topic.id}` : undefined);
   const schedulePath = `/course/${courseId}/schedule`;
   // Mastery renders in the content pane now; the roster-vs-own-view choice is made there, so one path
-  // serves overseers and learners alike (same target as the sidebar Mastery affordance).
+  // serves staff and learners alike (same target as the sidebar Mastery affordance).
   const masteryViewPath = `/course/${courseId}/mastery`;
   const navigateAndCollapseSidebar = (path) => {
     collapseSidebarForNavigation(courseOps, courseId);

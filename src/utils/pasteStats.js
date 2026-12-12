@@ -1,4 +1,4 @@
-// Pure helpers for the overseer-only paste-tracking signal on chat assessments (interview + DRA).
+// Pure helpers for the staff-only paste-tracking signal on chat assessments (interview + DRA).
 // ChatPanel tallies paste events and the words they inserted while a message is composed; these
 // helpers turn that tally into the fields stored on the user message and roll them up per run.
 

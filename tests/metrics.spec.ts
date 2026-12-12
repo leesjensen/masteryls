@@ -7,7 +7,7 @@ const KYLE_LEARNER_ID = '34df7526-484c-41d9-b905-7a4d0d92c14c';
 const TOPIC1_ID = '3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f'; // "topic 1" in the test course
 const TOPIC2_ID = '5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b'; // "topic 2"
 
-// Roster used by the Metrics overseer learner type-ahead (and the roster tab).
+// Roster used by the Metrics staff learner type-ahead (and the roster tab).
 function mockOverview(page: any) {
   return page.route(/.*supabase.co\/functions\/v1\/masteryoverview(\?.+)?/, async (route: any) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
@@ -35,7 +35,7 @@ function mockTopicViewsRpc(page: any, topics: any[], total: number, totalSeconds
   return calls;
 }
 
-test('overseer sees a Metrics tab between Roster and Pulses with topic views and completed interactions', async ({ page }) => {
+test('staff see a Metrics tab between Roster and Pulses with topic views and completed interactions', async ({ page }) => {
   await initBasicCourse({ page });
   await mockOverview(page);
   const calls = mockTopicViewsRpc(page, [
@@ -71,7 +71,7 @@ test('overseer sees a Metrics tab between Roster and Pulses with topic views and
   await expect(page.getByTestId('metrics-panel').locator(`a[href="/course/${COURSE_ID}/topic/${TOPIC1_ID}"]`)).toHaveCount(2);
 });
 
-test('overseer metrics shows a Video views chart ranking topics by external video-link opens', async ({ page }) => {
+test('staff metrics shows a Video views chart ranking topics by external video-link opens', async ({ page }) => {
   await initBasicCourse({ page });
   await mockOverview(page);
   // topic 1 drives more video opens than topic 2; totals shown in the section header.
@@ -91,7 +91,7 @@ test('overseer metrics shows a Video views chart ranking topics by external vide
   await expect(panel.locator(`a[href="/course/${COURSE_ID}/topic/${TOPIC1_ID}"]`).first()).toBeVisible();
 });
 
-test('overseer metrics shows an empty Video views state when no video links were opened', async ({ page }) => {
+test('staff metrics shows an empty Video views state when no video links were opened', async ({ page }) => {
   await initBasicCourse({ page });
   await mockOverview(page);
   // Topics have views but no video opens.
@@ -124,7 +124,7 @@ test('topic labels link to the topic and the chart caps at the top 25', async ({
   await expect(page).toHaveURL(new RegExp(`/course/${COURSE_ID}/topic/${TOPIC1_ID}`));
 });
 
-test('overseer can filter the metrics to a section and a learner', async ({ page }) => {
+test('staff can filter the metrics to a section and a learner', async ({ page }) => {
   await initBasicCourse({ page });
   // Give the course a section so the Section dropdown appears.
   await page.route(/.*supabase.co\/rest\/v1\/section(\?.+)?/, (route: any) =>
@@ -148,7 +148,7 @@ test('overseer can filter the metrics to a section and a learner', async ({ page
   await expect.poll(() => calls.some((c) => c.p_learner_id === LEARNER_ID)).toBe(true);
 });
 
-test('overseer metrics shows views and active time together', async ({ page }) => {
+test('staff metrics shows views and active time together', async ({ page }) => {
   await initBasicCourse({ page });
   await mockOverview(page);
   // topic 1: 5 views / 1h 5m active; topic 2: 2 views / 45m active; totals 7 views / 1h 50m.
@@ -164,7 +164,7 @@ test('overseer metrics shows views and active time together', async ({ page }) =
   await expect(panel.getByRole('img', { name: 'Topic views with active time' })).toBeVisible();
 });
 
-test('overseer metrics shows an empty state when no topics were viewed', async ({ page }) => {
+test('staff metrics shows an empty state when no topics were viewed', async ({ page }) => {
   await initBasicCourse({ page });
   await mockOverview(page);
   mockTopicViewsRpc(page, [], 0);
@@ -178,7 +178,7 @@ test('overseer metrics shows an empty state when no topics were viewed', async (
 
 test('a learner sees a self-scoped Metrics tab before Pulses with no section/learner filters', async ({ page }) => {
   await initBasicCourse({ page });
-  // A pure learner (strip the default overseer roles) with an enrollment in the course.
+  // A pure learner (strip the default staff roles) with an enrollment in the course.
   await page.route(/.*supabase.co\/rest\/v1\/role(\?.+)?/, async (route: any) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: [] });
     await route.fulfill({ status: 201, json: {} });
@@ -199,7 +199,7 @@ test('a learner sees a self-scoped Metrics tab before Pulses with no section/lea
 
   await expect(page.getByTestId('metrics-panel')).toBeVisible();
   await expect(page.getByTestId('metrics-panel').getByRole('img', { name: 'Topic views with active time' })).toBeVisible();
-  // No overseer filters for a learner.
+  // No staff filters for a learner.
   await expect(page.getByLabel('Section')).toHaveCount(0);
   await expect(page.getByLabel('Filter learner')).toHaveCount(0);
   // The client scopes to the learner's own id (the RPC also enforces this).

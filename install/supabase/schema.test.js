@@ -29,3 +29,14 @@ test('topic_views_evidence reads per-type partial indexes and filters learners b
     assert.match(schema, new RegExp(`create index if not exists "${idx}"`), idx);
   }
 });
+
+test('staff terminology: no "overseer" functions or policies, and rollups use the one staff list', () => {
+  // Only the drop-if-exists lines that clean up the old policy names may mention it.
+  const live = schema.split('\n').filter((line) => !/^drop policy if exists "Course overseer/.test(line)).join('\n');
+  assert.doesNotMatch(live, /oversee/i);
+  assert.match(schema, /create or replace function public\.auth_is_course_staff\(/);
+  assert.match(schema, /create or replace function public\.auth_is_staff_for_user\(/);
+  for (const name of ['attendance_sessions', 'pulse_progress_evidence']) {
+    assert.match(functionBody(name), /public\.course_staff_ids\(p_catalog_id\)/, `${name} excludes course staff`);
+  }
+});

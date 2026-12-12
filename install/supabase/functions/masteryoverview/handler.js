@@ -109,10 +109,10 @@ export function createMasteryOverviewHandler({ createSupabaseClientFromAuthHeade
     const courseId = String(payload?.courseId || '').trim();
     const learnerId = String(payload?.learnerId || '').trim() || null;
     // Optional inclusive "enrolled between" window (ISO timestamps). Applied to enrollment.createdAt
-    // for overseer roster requests only - never to a single-learner drill-down or a self view.
+    // for staff roster requests only - never to a single-learner drill-down or a self view.
     const startDate = String(payload?.startDate || '').trim() || null;
     const endDate = String(payload?.endDate || '').trim() || null;
-    // Overseer roster scoping by section (Term/Schedule/Section model). When provided, the roster is
+    // Staff roster scoping by section (Term/Schedule/Section model). When provided, the roster is
     // restricted to enrollments in this section. The legacy startDate/endDate window is still honored
     // for backward compatibility; a request normally sends one or the other.
     const sectionId = String(payload?.sectionId || '').trim() || null;
@@ -167,16 +167,16 @@ export function createMasteryOverviewHandler({ createSupabaseClientFromAuthHeade
     const isRoot = safeRoles.some((r) => r.right === 'root');
     const isEditor = safeRoles.some((r) => r.right === 'editor' && String(r.object) === courseId);
     const isMentor = safeRoles.some((r) => r.right === 'mentor' && String(r.object) === courseId);
-    const canOverseeCourse = isRoot || isEditor || isMentor;
+    const requesterIsStaff = isRoot || isEditor || isMentor;
 
     try {
       // Scope the enrollment read to what the requester may see:
-      // - non-overseer: only their own enrollment (also serves as the authorization check below);
-      // - overseer drill-down (learnerId): that one learner, no section/date scope;
-      // - overseer roster: enrollments in the requested section (Term/Schedule/Section model), and/or
+      // - non-staff: only their own enrollment (also serves as the authorization check below);
+      // - staff drill-down (learnerId): that one learner, no section/date scope;
+      // - staff roster: enrollments in the requested section (Term/Schedule/Section model), and/or
       //   the legacy "enrolled between" window, so out-of-scope cohorts are never fetched.
       let query = supabase.from('enrollment').select('id, learnerId, progress, sectionId, settings').eq('catalogId', courseId);
-      if (!canOverseeCourse) {
+      if (!requesterIsStaff) {
         query = query.eq('learnerId', userId);
       } else if (learnerId) {
         query = query.eq('learnerId', learnerId);
@@ -193,8 +193,8 @@ export function createMasteryOverviewHandler({ createSupabaseClientFromAuthHeade
 
       const safeEnrollments = Array.isArray(enrollmentData) ? enrollmentData : [];
 
-      // Overseers are authorized by role; anyone else must have their own enrollment present.
-      if (!canOverseeCourse && safeEnrollments.length === 0) {
+      // Staff are authorized by role; anyone else must have their own enrollment present.
+      if (!requesterIsStaff && safeEnrollments.length === 0) {
         return new Response(JSON.stringify({ error: 'User is not authorized to view this course gradebook' }), {
           status: 403,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -231,6 +231,19 @@ export function createMasteryOverviewHandler({ createSupabaseClientFromAuthHeade
         attendanceCounts = tallyAttendanceByLearner(attendanceRows);
       }
 
+      // Which enrolled users are course staff (root/editor/mentor), so the roster can show and filter
+      // them and pulses can leave them out. The database decides (course_enrolled_staff_ids): role
+      // RLS hides root roles from editors and mentors, so this can't be read from the role table.
+      // Only staff requesters get the flag; a learner's own row never needs it.
+      let staffIds = new Set();
+      if (requesterIsStaff) {
+        const { data: staffData, error: staffError } = await supabase.rpc('course_enrolled_staff_ids', { p_catalog_id: courseId });
+        if (staffError) {
+          throw staffError;
+        }
+        staffIds = new Set((Array.isArray(staffData) ? staffData : []).map(String));
+      }
+
       // A single-learner request (the drill-down) returns the FULL progress blob because the
       // learner detail view needs per-interaction scores and DRA/interview fields. The list
       // returns a TRIMMED blob; the client derives mastery/time and sorts/paginates/searches
@@ -248,6 +261,7 @@ export function createMasteryOverviewHandler({ createSupabaseClientFromAuthHeade
           selectedScheduleFileId: enrollment.settings?.selectedScheduleFile || null,
           learnerName: learner.name || null,
           learnerEmail: learner.email || null,
+          ...(requesterIsStaff ? { isStaff: staffIds.has(String(enrollment.learnerId || '')) } : {}),
           progress: isSingleLearner ? progress : trimProgress(progress),
           ...(includeAttendance ? { attendedCount: attendanceCounts.get(String(enrollment.learnerId || '')) || 0 } : {}),
         };

@@ -20,11 +20,11 @@ The **About** page shows the deployed version and includes **Check for updates**
 
 Public course content may be viewable without signing in. Learners sign in to enroll, submit work, save notes, and keep progress associated with their account. Available sign-in methods depend on the installation; MasteryLS supports email-based one-time-password authentication.
 
-The dashboard shows enrolled courses and progress. When a course has several open sections, a learner chooses a section during enrollment. Course staff (root, editors, mentors) can instead join a course with **No section**, so they aren't placed into a learner roster. The section connects the learner to the right schedule and, where enabled, attendance.
+The dashboard shows enrolled courses and progress. When a course has several open sections, a learner chooses a section during enrollment. Course staff (root, editors, mentors) always join without a section, so they are never placed into a learner roster; they choose which schedule to view from the schedule picker. Attendance and pulses are for learners only: staff are left out of attendance counts and course/section pulses, and aren't asked to take their own pulse. The section connects the learner to the right schedule and, where enabled, attendance.
 
 ![Dashboard](dashboard.png)
 
-MasteryView summarizes course mastery and lets overseers review a course roster, filter by section, and inspect individual learners. Its **Metrics** tab charts course engagement (topic views) over a selectable time range, and the Progress view provides a detailed activity history.
+MasteryView summarizes course mastery and lets staff review a course roster, filter by section, and inspect individual learners. Its **Metrics** tab charts course engagement (topic views) over a selectable time range, and the Progress view provides a detailed activity history.
 
 ![Mastery view](masteryView.png)
 
@@ -70,7 +70,7 @@ Editors can create and revise Markdown-based course material in MasteryLS. Chang
 
 An editor can link a MasteryLS course to Canvas to export course content and connect selected topics to Canvas pages, quizzes, or assignments. Depending on course configuration, MasteryLS can also send grades or feedback to Canvas. Some assessment types, such as DRA and Interview, send a suggested score and feedback rather than an automatic authoritative grade.
 
-Overseers can open a Canvas-linked learner's Canvas grades from the learner's MasteryView detail when the learner can be matched to a Canvas account.
+Staff can open a Canvas-linked learner's Canvas grades from the learner's MasteryView detail when the learner can be matched to a Canvas account.
 
 ![Canvas integration](canvas.jpg)
 

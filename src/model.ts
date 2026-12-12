@@ -38,8 +38,14 @@ export class User {
     return this.isRole(['mentor'], object);
   }
 
-  canOverseeCourse(object?: string): boolean {
+  /** Course staff: root, or an editor/mentor of the course. Staff can view, review and observe learners. */
+  isStaff(object?: string): boolean {
     return this.isRoot() || this.isEditor(object) || this.isMentor(object);
+  }
+
+  /** Course manager: root or an editor of the course. Managers edit content and manage enrollments. */
+  canManageCourse(object?: string): boolean {
+    return this.isRoot() || this.isEditor(object);
   }
 
   getSetting(settingKey: string, courseId: string | undefined): string | undefined {

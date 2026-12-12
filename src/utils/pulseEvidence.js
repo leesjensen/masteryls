@@ -113,10 +113,11 @@ function finiteNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-export function excludePulseStaffRows(rows = [], staffUserIds = []) {
-  const excludedIds = new Set((Array.isArray(staffUserIds) ? staffUserIds : []).map(String));
+// Course/section pulses describe learners only: drop roster rows the server marked as course staff
+// (masteryoverview `isStaff`).
+export function excludeStaffRows(rows = []) {
   const roster = Array.isArray(rows) ? rows : [];
-  const learners = roster.filter((row) => !excludedIds.has(String(row?.learnerId || '')));
+  const learners = roster.filter((row) => !row?.isStaff);
   return { rows: learners, excludedCount: roster.length - learners.length };
 }
 

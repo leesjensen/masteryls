@@ -8,7 +8,7 @@ const LEARNER_ID = '15cb92ef-d2d0-4080-8770-999516448960';
 // The session clock is 2026-11-11, so a Sep 1 – Dec 18 schedule window is active.
 async function setupSchedule(page: any, { endDate = '2026-12-18', settings = {}, roles = [] }: { endDate?: string; settings?: any; roles?: any[] } = {}) {
   const patches: any[] = [];
-  // Default to a learner without course roles; selected cases exercise enrolled overseers too.
+  // Default to a learner without course roles; selected cases check that enrolled staff are skipped.
   await page.route(/.*supabase.co\/rest\/v1\/role(\?.+)?/, async (route: any) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: roles });
     await route.fulfill({ status: 201, json: {} });
@@ -98,55 +98,31 @@ test('dismissing the reminder stores a 12-hour cooldown and it returns when the 
   await expect(page.getByText('take your pulse')).toBeVisible();
 });
 
+// Pulses are for learners only: enrolled course staff are never prompted, even with reminders on.
 for (const role of ['root', 'editor', 'mentor']) {
-  test(`an enrolled ${role} has pulse reminders off by default`, async ({ page }) => {
+  test(`an enrolled ${role} is never prompted to take a pulse`, async ({ page }) => {
     await initBasicCourse({ page });
     await setupSchedule(page, {
+      settings: { pulsePromptsDisabled: false },
       roles: [{ user: LEARNER_ID, right: role, ...(role === 'root' ? {} : { object: COURSE_ID }), settings: {} }],
     });
     await navigateToCourse(page);
+    await expect(page.getByRole('heading', { name: 'Rocket Science' }).first()).toBeVisible();
 
     await expect(page.getByText('take your pulse')).toHaveCount(0);
   });
 }
 
-test('an enrolled overseer with reminders explicitly enabled is prompted', async ({ page }) => {
+test('course staff get no Take pulse or reminder toggle on their own learner pulse view', async ({ page }) => {
   await initBasicCourse({ page });
-  await setupSchedule(page, {
-    settings: { pulsePromptsDisabled: false },
-    roles: [{ user: LEARNER_ID, right: 'editor', object: COURSE_ID, settings: {} }],
-  });
-  await navigateToCourse(page);
-
-  await expect(page.getByText('take your pulse')).toBeVisible();
-});
-
-test('an enrolled overseer accepting the reminder is routed to their own learner pulse view and takes the pulse', async ({ page }) => {
-  await initBasicCourse({ page });
-  await setupSchedule(page, {
-    settings: { pulsePromptsDisabled: false },
-    roles: [{ user: LEARNER_ID, right: 'editor', object: COURSE_ID, settings: {} }],
-  });
-  await page.route(/.*supabase.co\/rest\/v1\/progress(\?.+)?/, (route: any) => route.fulfill({ json: [] }));
-  const pulsePosts: any[] = [];
-  await page.route(/.*supabase.co\/rest\/v1\/pulse(\?.+)?/, async (route: any) => {
-    if (route.request().method() === 'POST') {
-      const row = { id: 'p-new', createdAt: new Date().toISOString(), ...route.request().postDataJSON()[0] };
-      pulsePosts.push(row);
-      await route.fulfill({ status: 201, json: row });
-      return;
-    }
-    await route.fulfill({ json: pulsePosts });
-  });
+  await setupSchedule(page, { roles: [{ user: LEARNER_ID, right: 'editor', object: COURSE_ID, settings: {} }] });
+  await page.route(/.*supabase.co\/rest\/v1\/pulse(\?.+)?/, (route: any) => route.fulfill({ json: [] }));
 
   await navigateToCourse(page);
-  await page.getByRole('button', { name: 'Take pulse' }).click();
-
-  // An overseer must land on their OWN learner pulse view (not the roster, which ignores ?tab/take).
-  await expect(page).toHaveURL(new RegExp(`/course/${COURSE_ID}/mastery/learner/${LEARNER_ID}`));
-  await expect.poll(() => pulsePosts.length, { timeout: 15000 }).toBeGreaterThan(0);
-  expect(pulsePosts[0].targetType).toBe('learner');
-  expect(pulsePosts[0].targetId).toBe(LEARNER_ID);
+  await page.goto(`/course/${COURSE_ID}/mastery/learner/${LEARNER_ID}?tab=pulses`);
+  await expect(page.getByRole('heading', { name: 'Pulse History' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Take pulse' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Remind me to take my pulse' })).toHaveCount(0);
 });
 
 test('the Pulse view toggle opts out of pulse reminders on the enrollment', async ({ page }) => {

@@ -1,8 +1,8 @@
-// Pure helpers for the overseer "All evaluations" review of a job-interview topic.
+// Pure helpers for the staff "All evaluations" review of a job-interview topic.
 //
 // Final interview completions are recorded as `interviewUpdate` progress rows whose
 // `details` carry the full `evaluation` object (the same one rendered on a learner's own
-// Evaluation tab). An overseer reviewing a topic reads every such row for the topic, so
+// Evaluation tab). A staff member reviewing a topic reads every such row for the topic, so
 // these helpers distill that append-only log down to one latest final evaluation per
 // learner for navigation. Kept pure/React-free so it is unit-tested directly.
 
@@ -13,7 +13,7 @@ function rowTime(row) {
 
 // True when a progress row is a completed FINAL interview that carries an evaluation.
 // Practice runs (`mode: 'practice'`), in-progress rows, and legacy rows without an
-// evaluation are excluded — the overseer review is the graded final only.
+// evaluation are excluded — the staff review is the graded final only.
 export function isCompletedFinalInterviewRow(row) {
   const details = row?.details;
   if (!details || !row?.userId) return false;
@@ -92,7 +92,7 @@ export function latestFinalInterviewEvaluations(progressRows) {
       evaluation: details.evaluation,
       difficulty: Number.isFinite(difficulty) ? difficulty : null,
       masteryScore: Number.isFinite(masteryScore) ? masteryScore : null,
-      // Overseer-only: how many times the learner pasted into the chat during the final run.
+      // Staff-only: how many times the learner pasted into the chat during the final run.
       // Legacy rows predate the field → null (unknown), rendered distinctly from a real 0.
       pasteCount: Number.isFinite(pasteCount) ? pasteCount : null,
       // Words pasted vs. every word the learner sent in the run (rows before word tracking → null).
@@ -105,7 +105,7 @@ export function latestFinalInterviewEvaluations(progressRows) {
 }
 
 // Attaches a learner label (name → email → id) and sorts the evaluations alphabetically by
-// that label, so the overseer pages through learners in a stable, readable order.
+// that label, so the staff member pages through learners in a stable, readable order.
 export function sortEvaluationsByLearner(evaluations, learnersById) {
   const label = (userId) => {
     const learner = learnersById?.get?.(userId);

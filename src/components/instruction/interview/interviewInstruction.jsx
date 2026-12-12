@@ -39,7 +39,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   const courseId = learningSession?.course?.id;
   const topicId = learningSession?.topic?.id;
 
-  // Observe wiring: the "All evaluations" tab lets an overseer jump into observing an
+  // Observe wiring: the "All evaluations" tab lets a staff member jump into observing an
   // interesting learner, landing back on this same interview topic as that learner so they
   // can read the full run (Scenario/Interview transcript/Evaluation). `startObserveSession`
   // comes from the classroom outlet context (null in preview or outside the classroom).
@@ -55,7 +55,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   }
 
   // Start observing the reviewed learner and reload this same interview topic as them, so the
-  // overseer drops straight into that learner's run (Scenario / Interview transcript /
+  // staff drops straight into that learner's run (Scenario / Interview transcript /
   // Evaluation). Mirrors MasteryView's observe handoff; the classroom shows the exit-observe bar.
   function observeLearnerFromReview({ learnerId, learnerName, learnerEmail }) {
     if (!courseId || !topicId || !learnerId || typeof startObserveSession !== 'function') return;
@@ -74,9 +74,9 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   const isPreview = instructionState === 'preview';
   const isObserving = Boolean(learningSession?.observeMode);
   // Root/editor/mentor only: a tab for paging through every learner's completed final
-  // interview evaluation. Independent of whether the overseer has a run of their own, but
-  // hidden while observing (the overseer is already scoped to one learner then).
-  const canReview = !isPreview && !isObserving && Boolean(user && courseId && user.canOverseeCourse?.(courseId));
+  // interview evaluation. Independent of whether the staff member has a run of their own, but
+  // hidden while observing (the staff member is already scoped to one learner then).
+  const canReview = !isPreview && !isObserving && Boolean(user && courseId && user.isStaff?.(courseId));
   // Whether the review tab can hand off into observing a learner (needs the outlet-provided
   // starter; absent in preview / outside the classroom).
   const canObserveFromReview = canReview && typeof startObserveSession === 'function';
@@ -92,9 +92,9 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
 
   React.useEffect(() => {
     if (!user || isPreview) { setLoadingState(false); return; }
-    // Re-run keyed on the enrollment too, not just the topic: the overseer "Observe" handoff
+    // Re-run keyed on the enrollment too, not just the topic: the staff "Observe" handoff
     // navigates to the *same* interview topic as the observed learner, so without the
-    // enrollment in the deps this effect never re-fired and the overseer kept seeing their own
+    // enrollment in the deps this effect never re-fired and the staff member kept seeing their own
     // run. Reset local run state up front (and cancel a superseded fetch) so a stale run from
     // the previous enrollment never lingers while the observed learner's state loads.
     let cancelled = false;
@@ -108,7 +108,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
       setFullState(state);
       // Restore the right run: a learner's own selected practice run (falling back to the
       // final so "Start final interview" can't reappear after completion), but the final
-      // first when observing — the overseer came from that learner's final evaluation.
+      // first when observing — the staff member came from that learner's final evaluation.
       const existing = selectInterviewRunToRestore(state, { observing: isObserving });
       // Pre-seed ref so the auto-navigate effect doesn't fire for an existing run
       if (existing) prevRunIdRef.current = existing.runId;

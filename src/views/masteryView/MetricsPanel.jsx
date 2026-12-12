@@ -19,10 +19,10 @@ function buildTopicTitleMap(course) {
 }
 
 // The course-scoped Metrics tab. Shows topic views, active time, and completed interactions over a range.
-// Overseers can filter by section and/or a single learner; a learner sees only their own data
-// (the server RPC also enforces that). `scope` is 'overseer' | 'learner'.
-export default function MetricsPanel({ courseOps, course, scope = 'overseer', learnerId = null }) {
-  const isOverseer = scope === 'overseer';
+// Staff can filter by section and/or a single learner; a learner sees only their own data
+// (the server RPC also enforces that). `scope` is 'staff' | 'learner'.
+export default function MetricsPanel({ courseOps, course, scope = 'staff', learnerId = null }) {
+  const isStaff = scope === 'staff';
   const navigate = useNavigate();
   const [preset, setPreset] = React.useState(DEFAULT_METRICS_RANGE_PRESET);
   const [customStart, setCustomStart] = React.useState('');
@@ -31,7 +31,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
   const [learnerQuery, setLearnerQuery] = React.useState('');
   const [selectedLearner, setSelectedLearner] = React.useState(null); // { learnerId, learnerName, learnerEmail }
   const [showLearnerList, setShowLearnerList] = React.useState(false);
-  const [roster, setRoster] = React.useState([]); // overseer learner list for the type-ahead
+  const [roster, setRoster] = React.useState([]); // staff learner list for the type-ahead
   const [result, setResult] = React.useState({ topics: [], total: 0, totalSeconds: 0, totalInteractionsCompleted: 0, totalVideoViews: 0 });
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -39,9 +39,9 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
   const sections = Array.isArray(course?.sections) ? course.sections : [];
   const topicTitles = React.useMemo(() => buildTopicTitleMap(course), [course]);
 
-  // Overseer: load the full course roster once for the learner type-ahead (independent of any tab).
+  // Staff: load the full course roster once for the learner type-ahead (independent of any tab).
   React.useEffect(() => {
-    if (!isOverseer || !course?.id) return undefined;
+    if (!isStaff || !course?.id) return undefined;
     let cancelled = false;
     (async () => {
       try {
@@ -54,7 +54,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
     return () => {
       cancelled = true;
     };
-  }, [isOverseer, course?.id, courseOps]);
+  }, [isStaff, course?.id, courseOps]);
 
   // Resolve the active { startAt, endAt } from the preset (or the custom inputs).
   const range = React.useMemo(() => {
@@ -76,8 +76,8 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
           catalogId: course.id,
           startAt: range.startAt,
           endAt: range.endAt,
-          sectionId: isOverseer ? sectionId || null : null,
-          learnerId: isOverseer ? selectedLearner?.learnerId || null : learnerId || null,
+          sectionId: isStaff ? sectionId || null : null,
+          learnerId: isStaff ? selectedLearner?.learnerId || null : learnerId || null,
         });
         if (!cancelled) setResult({
           topics: Array.isArray(data?.topics) ? data.topics : [],
@@ -98,7 +98,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
     return () => {
       cancelled = true;
     };
-  }, [course?.id, courseOps, preset, range.startAt, range.endAt, isOverseer, sectionId, selectedLearner?.learnerId, learnerId]);
+  }, [course?.id, courseOps, preset, range.startAt, range.endAt, isStaff, sectionId, selectedLearner?.learnerId, learnerId]);
 
   // Top N topics by views; active time is shown beside the view count, not as a second scaled bar.
   const chartItems = React.useMemo(
@@ -205,8 +205,8 @@ export default function MetricsPanel({ courseOps, course, scope = 'overseer', le
         </div>
       )}
 
-      {/* Overseer filters: section + learner type-ahead */}
-      {isOverseer && (
+      {/* Staff filters: section + learner type-ahead */}
+      {isStaff && (
         <div className="flex flex-wrap items-end gap-4">
           {sections.length > 0 && (
             <div className="flex items-center gap-1">

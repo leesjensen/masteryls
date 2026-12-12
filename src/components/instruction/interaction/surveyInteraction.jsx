@@ -6,7 +6,7 @@ import { InteractionSubmitRow } from './InteractionEvaluationStatus.jsx';
 export default function SurveyInteraction({ id, body, multipleSelect, courseOps, courseId, submitLabel }) {
   const progress = useInteractionProgressStore(id) || {};
   const [surveyResults, setSurveyResults] = React.useState(null);
-  const canViewResults = Boolean(courseOps.user?.canOverseeCourse?.(courseId));
+  const canViewResults = Boolean(courseOps.user?.isStaff?.(courseId));
 
   function showMyVotes() {
     if (canViewResults) {

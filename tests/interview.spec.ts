@@ -352,7 +352,7 @@ test('interview: completing the final removes new-practice-run and retake-final 
 });
 
 // Returns two learners' completed-final interviewUpdate rows for the interview topic so the
-// overseer "All evaluations" navigator has multiple learners to page through. Other progress
+// staff "All evaluations" navigator has multiple learners to page through. Other progress
 // queries fall through to the default harness handler.
 const INTERVIEW_TOPIC_ID = '4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f';
 function installFinalEvaluationRows(page: any) {
@@ -425,7 +425,7 @@ function installTermRoutes(page: any) {
   });
 }
 
-test('interview: an overseer can page through every learner\'s final evaluation', async ({ page }) => {
+test('interview: a staff member can page through every learner\'s final evaluation', async ({ page }) => {
   await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
   installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: true }));
   installInterviewGemini(page);
@@ -434,7 +434,7 @@ test('interview: an overseer can page through every learner\'s final evaluation'
   await navigateToCourse(page);
   await page.getByText('Mock Interview').click();
 
-  // The overseer-only tab is present even before this overseer starts a run of their own.
+  // The staff-only tab is present even before this staff member starts a run of their own.
   const reviewTab = page.getByRole('button', { name: 'All evaluations' });
   await expect(reviewTab).toBeVisible();
   await reviewTab.click();
@@ -444,7 +444,7 @@ test('interview: an overseer can page through every learner\'s final evaluation'
   await expect(page.getByText('Bud', { exact: true })).toBeVisible();
   await expect(page.getByText('1 of 2')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Previous learner' })).toBeDisabled();
-  // Overseer-only paste count: Bud's final recorded 2 pastes.
+  // Staff-only paste count: Bud's final recorded 2 pastes.
   await expect(page.getByText('2 pastes · 120 of 400 words')).toBeVisible();
   // Completion date + total time live in the shared Evaluation Snapshot (learners see it too).
   await expect(page.getByTestId('interview-evaluation-completion')).toContainText('Completed');
@@ -481,13 +481,13 @@ test('interview: Observe from the evaluation review drops into that learner and 
   await expect(page.getByText('Sally', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Observe' }).click();
 
-  // The classroom enters observe mode for that learner, and the overseer-only review tab is
-  // gone (the overseer is now scoped to the single observed learner).
+  // The classroom enters observe mode for that learner, and the staff-only review tab is
+  // gone (the staff member is now scoped to the single observed learner).
   await expect(page.getByText(/Observe mode is active for/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Exit observe' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'All evaluations' })).toHaveCount(0);
 
-  // Exiting observe restores the overseer view and the review tab.
+  // Exiting observe restores the staff view and the review tab.
   await page.getByRole('button', { name: 'Exit observe' }).click();
   await expect(page.getByText(/Observe mode is active for/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'All evaluations' })).toBeVisible();

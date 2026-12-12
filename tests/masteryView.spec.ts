@@ -7,7 +7,8 @@ const COURSE_ID = '14602d77-0ff3-4267-b25e-4a7c3c47848b';
 
 // The edge function returns identity + progress (trimmed for the list, full for a single learner)
 // and does no sorting/search/pagination - the client derives metrics and does all of that locally.
-function mockGradebookOverview(page: any) {
+// `staffIds` mirrors the edge function marking enrolled course staff (root/editor/mentor) isStaff.
+function mockGradebookOverview(page: any, { staffIds = [] as string[] } = {}) {
   const requests: any[] = [];
   return page.route(/.*supabase.co\/functions\/v1\/masteryoverview(\?.+)?/, async (route: any) => {
     if (route.request().method() === 'OPTIONS') {
@@ -40,7 +41,9 @@ function mockGradebookOverview(page: any) {
         sectionId: 'sec-kyle',
         progress: {},
       },
-    ].map((row) => (attendance ? { ...row, attendedCount: attendance[row.learnerId] ?? 0 } : row));
+    ]
+      .map((row) => ({ ...row, isStaff: staffIds.includes(row.learnerId) }))
+      .map((row) => (attendance ? { ...row, attendedCount: attendance[row.learnerId] ?? 0 } : row));
     const rows = learnerId ? allRows.filter((row) => row.learnerId === learnerId) : allRows;
 
     await route.fulfill({
@@ -317,7 +320,7 @@ test('roster enrollment dialog moves a learner to another section', async ({ pag
   expect(enrollmentDeleted).toBe(true);
 });
 
-test('overseer gets Canvas grades and can save learner feedback as a pulse', async ({ page }) => {
+test('staff get Canvas grades and can save learner feedback as a pulse', async ({ page }) => {
   await initBasicCourse({ page, courseJsonOverride: { externalRefs: { canvasCourseId: '12345' } } });
   await mockGradebookOverview(page);
 
@@ -418,7 +421,7 @@ test('no Canvas grades link when the course is not linked to Canvas', async ({ p
   await expect(page.getByRole('button', { name: 'Feedback', exact: true })).toBeVisible();
 });
 
-test('overseer opens the Canvas tab to see the learner Canvas grade breakdown', async ({ page }) => {
+test('staff opens the Canvas tab to see the learner Canvas grade breakdown', async ({ page }) => {
   await initBasicCourse({ page, courseJsonOverride: { externalRefs: { canvasCourseId: '12345' } } });
   await mockGradebookOverview(page);
 
@@ -517,7 +520,7 @@ test('learner masteryview shows learner summary and topic detail', async ({ page
   await expect(page.getByText('Last Interaction Timeline')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /search learner/i })).not.toBeVisible();
 
-  // An overseer can jump straight into observing this learner from the drill-down header.
+  // A staff member can jump straight into observing this learner from the drill-down header.
   await expect(page.getByRole('button', { name: 'Observe' })).toBeVisible();
 });
 
@@ -592,20 +595,12 @@ test('masteryview shows course attendance and a learner attendance history when 
 
 test('roster enrollment dialog can take course staff out of their section', async ({ page }) => {
   await initBasicCourse({ page });
-  await mockGradebookOverview(page);
+  // The server marks Kyle as course staff (e.g. a mentor).
+  await mockGradebookOverview(page, { staffIds: [KYLE_LEARNER_ID] });
   await page.route(/.*supabase.co\/rest\/v1\/section(\?.+)?/, async (route: any) => {
     await route.fulfill({ json: [
       { id: 'sec-kyle', catalogId: COURSE_ID, title: 'Section A' },
       { id: 'sec-b', catalogId: COURSE_ID, title: 'Section B' },
-    ] });
-  });
-  // The viewer (root + course editor) plus Kyle as a mentor of this course.
-  await page.route(/.*supabase.co\/rest\/v1\/role(\?.+)?/, async (route: any) => {
-    if (route.request().method() !== 'GET') return route.fallback();
-    await route.fulfill({ json: [
-      { user: LEARNER_ID, right: 'root', settings: {} },
-      { user: LEARNER_ID, right: 'editor', object: COURSE_ID, settings: { gitHubToken: 'yyyy' } },
-      { user: KYLE_LEARNER_ID, right: 'mentor', object: COURSE_ID, settings: {} },
     ] });
   });
   let sectionUpdate: any = null;
@@ -623,8 +618,8 @@ test('roster enrollment dialog can take course staff out of their section', asyn
   await page.getByRole('button', { name: 'Manage enrollment for Kyle Robinson' }).click();
   const dialog = page.getByRole('dialog', { name: 'Manage enrollment' });
   const select = dialog.getByLabel('Move to section');
-  await expect(select.locator('option', { hasText: 'No section (course staff)' })).toHaveCount(1);
-  await select.selectOption({ label: 'No section (course staff)' });
+  await expect(select.locator('option', { hasText: 'No section (staff)' })).toHaveCount(1);
+  await select.selectOption({ label: 'No section (staff)' });
   await dialog.getByRole('button', { name: 'Move learner' }).click();
 
   await expect(dialog).not.toBeVisible();
@@ -634,4 +629,22 @@ test('roster enrollment dialog can take course staff out of their section', asyn
   // Already without a section: there's nothing to remove them from.
   await page.getByRole('button', { name: 'Manage enrollment for Kyle Robinson' }).click();
   await expect(page.getByRole('dialog', { name: 'Manage enrollment' }).getByLabel('Move to section').locator('option', { hasText: 'No section' })).toHaveCount(0);
+});
+
+test('roster Section filter lists course staff under "Staff"', async ({ page }) => {
+  await initBasicCourse({ page });
+  const requests = await mockGradebookOverview(page, { staffIds: [LEARNER_ID] });
+  await page.route(/.*supabase.co\/rest\/v1\/section(\?.+)?/, async (route: any) => {
+    await route.fulfill({ json: [{ id: 'sec-kyle', catalogId: COURSE_ID, title: 'Section A' }] });
+  });
+
+  await navigateToDashboard(page);
+  await page.goto(`/course/${COURSE_ID}/mastery`);
+  await expect(page.getByRole('cell', { name: 'Kyle Robinson', exact: true })).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Section' }).selectOption({ label: 'Staff' });
+  await expect(page.getByRole('cell', { name: 'Bud', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Kyle Robinson', exact: true })).toHaveCount(0);
+  // Staff usually have no section, so the whole course is requested and filtered client-side.
+  expect(requests.at(-1).sectionId || '').toBe('');
 });

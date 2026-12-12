@@ -51,7 +51,7 @@ ${learnerRule}`;
 
 /**
  * The fixed learner-facing note appended to AI feedback when only part of a submission was reviewed
- * (so the learner, overseers, and gradebook comment all see it regardless of what the model wrote).
+ * (so the learner, staff, and gradebook comment all see it regardless of what the model wrote).
  */
 export function partialReviewNote({ reviewedChars, totalChars } = {}) {
   const reviewed = Number(reviewedChars) || 0;

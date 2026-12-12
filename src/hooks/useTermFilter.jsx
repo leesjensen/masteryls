@@ -1,7 +1,7 @@
 import React from 'react';
 import { resolveCurrentTermId, buildLearnerTermIndex, matchesTerm } from '../utils/termFilter';
 
-// Loads a course's terms + sections + enrollments once and exposes a term filter for overseer
+// Loads a course's terms + sections + enrollments once and exposes a term filter for staff
 // observation surfaces (interview All-evaluations, interaction response review). The selected
 // term defaults to the current term (today within its range, else the last term). Term data is
 // loaded independently of each surface's observation data, so changing the term re-filters the

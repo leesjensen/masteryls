@@ -6,7 +6,7 @@ export default function AttendanceInstruction({ courseOps, learningSession, user
   const course = learningSession.course;
   if (!user || !course) return null;
 
-  if (user.canOverseeCourse(course.id)) {
+  if (user.isStaff(course.id)) {
     return <AttendanceAdmin courseOps={courseOps} course={course} />;
   }
   return <AttendanceLearner courseOps={courseOps} course={course} user={user} />;

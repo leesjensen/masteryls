@@ -211,19 +211,19 @@ export function createCanvasGradebookHandler({ createSupabaseClientFromAuthHeade
     }
 
     const isLearnerSelf = authEmail !== '' && authEmail === requestedLearnerEmail;
-    const isOverseer = isRoot || isEditor || isMentor;
+    const isStaff = isRoot || isEditor || isMentor;
 
-    // `userLookup` is a read-only overseer action (resolve a learner's Canvas user id so the
+    // `userLookup` is a read-only staff action (resolve a learner's Canvas user id so the
     // client can link to their Canvas grades), so it also admits mentors. Grade submission and
     // eligibility checks stay restricted to root/editor/self - a mentor must not post grades.
     if (mode === 'userLookup') {
-      if (!isOverseer) {
+      if (!isStaff) {
         return new Response(JSON.stringify({ error: 'User is not authorized for this Canvas action' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
     } else if (mode === 'grades' || mode === 'rosterGrades') {
-      // Reading a learner's Canvas grades is a read-only overseer action (mentors included), or a
+      // Reading a learner's Canvas grades is a read-only staff action (mentors included), or a
       // learner viewing their own grades. It never writes to Canvas.
-      if (!isOverseer && !isLearnerSelf) {
+      if (!isStaff && !isLearnerSelf) {
         return new Response(JSON.stringify({ error: 'User is not authorized for this Canvas action' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
     } else if (!isRoot && !isEditor && !isLearnerSelf) {
@@ -280,7 +280,7 @@ export function createCanvasGradebookHandler({ createSupabaseClientFromAuthHeade
     };
 
     if (mode === 'rosterGrades') {
-      if (!isOverseer) {
+      if (!isStaff) {
         return new Response(JSON.stringify({ error: 'User is not authorized for this Canvas action' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
       try {

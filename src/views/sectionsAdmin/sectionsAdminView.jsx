@@ -35,7 +35,7 @@ export default function SectionsAdminView({ courseOps }) {
   const [copySchedule, setCopySchedule] = React.useState(null); // the schedule being copied (opens the copy dialog)
   const [busy, setBusy] = React.useState(false);
 
-  const canEdit = Boolean(user?.isRoot?.() || user?.isEditor?.(courseId));
+  const canEdit = Boolean(user?.canManageCourse?.(courseId));
 
   const reload = React.useCallback(async () => {
     setError(null);

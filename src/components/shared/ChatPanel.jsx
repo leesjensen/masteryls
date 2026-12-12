@@ -19,13 +19,13 @@ export default function ChatPanel({
   // localStorage so it survives the panel unmounting (tab switches), reloads, and closing the browser.
   draftKey = null,
 }) {
-  // Never persist/restore while an overseer is observing — the draft belongs to the learner's browser.
+  // Never persist/restore while a staff member is observing — the draft belongs to the learner's browser.
   const persistKey = learningSession?.observeMode ? null : draftKey;
   const [input, setInput] = React.useState(() => readChatDraft(browserDraftStorage(), persistKey)?.text || '');
   const inputRef = React.useRef(null);
   const messageListRef = React.useRef(null);
   // Tally paste events (and the words they inserted) that compose the current message. Threaded to
-  // onSend as `{ pasteCount, pastedWords }` so the stored message can be annotated — the learner never sees this, but an overseer observing the
+  // onSend as `{ pasteCount, pastedWords }` so the stored message can be annotated — the learner never sees this, but a staff member observing the
   // topic does (revealPaste below). Reset after each send and when the box is emptied.
   const pasteRef = React.useRef(pasteTallyFrom(readChatDraft(browserDraftStorage(), persistKey)));
   const onInputChangeRef = React.useRef(onInputChange);
@@ -104,7 +104,7 @@ export default function ChatPanel({
               <div className="max-w-[80%]">
                 {flagPaste && (
                   <div className="mb-1 flex justify-end">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800" title="This response included pasted content (visible to overseers only)">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800" title="This response included pasted content (visible to staff only)">
                       <ClipboardPaste size={11} /> Pasted{pasteCount > 1 ? ` ×${pasteCount}` : ''}{pastedShare ? ` · ${pastedShare}` : ''}
                     </span>
                   </div>

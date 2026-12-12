@@ -10,7 +10,7 @@ import Button from '../../components/ui/Button.jsx';
 import { normalizePulseMarkdown } from '../../utils/pulseMarkdown.js';
 import { resolveLearnerPulseTermId } from '../../utils/pulseTerm.js';
 import { resolveCurrentTermId } from '../../utils/termFilter.js';
-import { buildPulseRosterEvidence, excludePulseStaffRows } from '../../utils/pulseEvidence.js';
+import { buildPulseRosterEvidence, excludeStaffRows } from '../../utils/pulseEvidence.js';
 import { buildPulseMetricsMarker, buildPulseTrendHistory, COURSE_LEARNER_COHORT_MARKER } from '../../utils/pulseTrend.js';
 import { buildMasteryTrendChart, insertMasteryTrendChart } from '../../utils/pulseMasteryChart.js';
 import { writePulsePromptState } from '../../hooks/usePulsePromptReminder.jsx';
@@ -34,9 +34,12 @@ export default function PulseArchive({ courseOps, course, targetType, targetId, 
   const service = courseOps.service;
   const user = courseOps.user;
 
-  // A user's own learner view offers a pulse-reminder toggle, including when they also oversee
-  // the course. Load their enrollment to read/write `settings.pulsePromptsDisabled`.
-  const isOwnLearner = targetType === 'learner' && Boolean(user?.id) && String(user.id) === String(targetId);
+  // A learner's own view offers Take pulse and a pulse-reminder toggle. Pulses are for learners only,
+  // so course staff get neither on their own view (they still take pulses about other learners).
+  const isSelf = targetType === 'learner' && Boolean(user?.id) && String(user.id) === String(targetId);
+  const isStaffSelf = isSelf && Boolean(user?.isStaff?.(course.id));
+  const isOwnLearner = isSelf && !isStaffSelf;
+  const canTakePulse = canGenerate && !isStaffSelf;
   const [ownEnrollment, setOwnEnrollment] = React.useState(null);
   React.useEffect(() => {
     if (!isOwnLearner) { setOwnEnrollment(null); return undefined; }
@@ -61,13 +64,13 @@ export default function PulseArchive({ courseOps, course, targetType, targetId, 
   React.useEffect(() => {
     if (autoTookRef.current) return;
     if (searchParams.get('take') !== '1') return;
-    if (!isOwnLearner || !canGenerate || !termId || busy) return;
+    if (!isOwnLearner || !canTakePulse || !termId || busy) return;
     autoTookRef.current = true;
     const next = new URLSearchParams(searchParams);
     next.delete('take');
     setSearchParams(next, { replace: true });
     generate();
-  }, [searchParams, isOwnLearner, canGenerate, termId, busy]);
+  }, [searchParams, isOwnLearner, canTakePulse, termId, busy]);
 
   // A learner pulse is scoped to the learner's enrollment term (resolved from their section), so the
   // learner/observer view locks to that term and shows no chooser; '' means the enrollment has no
@@ -115,9 +118,7 @@ export default function PulseArchive({ courseOps, course, targetType, targetId, 
       if (targetType === 'learner' && learnerRow) {
         currentEvidence = await courseOps.collectLearnerAnalysisEvidence(learnerRow, course, { onProgress: setProgressMessage });
       } else if (targetType !== 'learner') {
-        setProgressMessage('Checking course staff roles…');
-        const staffUserIds = await service.getCoursePulseExcludedUserIds(course.id);
-        const filteredRoster = excludePulseStaffRows(rosterRows, staffUserIds);
+        const filteredRoster = excludeStaffRows(rosterRows);
         const pulseRosterRows = filteredRoster.rows;
         currentEvidence = {
           ...buildPulseRosterEvidence(pulseRosterRows, { sections, schedules: course.schedules || [] }),
@@ -210,12 +211,12 @@ export default function PulseArchive({ courseOps, course, targetType, targetId, 
             {targetType === 'learner' && <>
               {termTitle && <p className="mt-1 text-xs text-gray-500">Term: <span className="font-medium text-gray-700">{termTitle}</span></p>}
               <div className="mt-2 flex flex-wrap gap-2">
-                {canGenerate && <Button size="xs" disabled={busy} onClick={generate}>Take pulse</Button>}
+                {canTakePulse && <Button size="xs" disabled={busy} onClick={generate}>Take pulse</Button>}
                 {canGenerateFeedback && <Button size="xs" variant="outline" disabled={busy} onClick={generateFeedback}>Feedback</Button>}
               </div>
               {isOwnLearner && ownEnrollment && (
                 <label className="mt-2 flex items-center gap-1.5 text-xs text-gray-600">
-                  <input type="checkbox" checked={!arePulseRemindersDisabled(ownEnrollment, user, course.id)} onChange={(e) => togglePulseReminders(e.target.checked)} />
+                  <input type="checkbox" checked={!arePulseRemindersDisabled(ownEnrollment)} onChange={(e) => togglePulseReminders(e.target.checked)} />
                   Remind me to take my pulse
                 </label>
               )}

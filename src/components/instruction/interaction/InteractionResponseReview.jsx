@@ -294,7 +294,7 @@ function ResponseText({ label, value }) {
 
 export default function InteractionResponseReview({ courseOps, courseId, topicId, interactionId, interactionType, body }) {
   const user = courseOps?.user;
-  const canReview = Boolean(user && user.canOverseeCourse?.(courseId));
+  const canReview = Boolean(user && user.isStaff?.(courseId));
   const [isOpen, setIsOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState(null);
@@ -305,7 +305,7 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
   const [selectedIndex, setSelectedIndex] = React.useState(0);
   const [hasLoaded, setHasLoaded] = React.useState(false);
 
-  // Term filter (default: current term). Loaded only for overseers; applied client-side over the
+  // Term filter (default: current term). Loaded only for staff; applied client-side over the
   // already-loaded responses/attempts, so switching terms never refetches.
   const termFilter = useTermFilter({ courseOps, courseId, enabled: canReview });
   const visibleResponses = React.useMemo(() => responses.filter((r) => termFilter.inTerm(r.userId)), [responses, termFilter.inTerm]);

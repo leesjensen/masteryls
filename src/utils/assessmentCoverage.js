@@ -5,7 +5,7 @@
 // never did is stamped onto the evaluation as `coverage = { total, notCompleted: [names] }`, and
 // the scorers count each unfinished part as 0 in the primary dimension's average (Sessions for the
 // interview, Process for DRA). Stamping onto the evaluation (rather than recomputing from the run)
-// keeps every consumer — learner view, overseer review, Canvas feedback, mastery — on one number,
+// keeps every consumer — learner view, staff review, Canvas feedback, mastery — on one number,
 // and leaves finals completed before this change scored as they were.
 
 /** A zero-score attribute for a part of the assessment the learner never completed. */

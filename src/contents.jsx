@@ -149,7 +149,7 @@ function Contents({ courseOps, learningSession, editorVisible }) {
   const sectionsTopic = offlineReadOnly ? null : courseOps.getSectionsTopic(learningSession?.course);
   const masteryTopic = offlineReadOnly ? null : courseOps.getMasteryTopic(learningSession?.course);
   // Mirror the toolbar's dynamic mastery affordance: show the filling pie when the viewer has a
-  // mastery value (a learner), otherwise the generic chart icon (e.g. an overseer with no enrollment).
+  // mastery value (a learner), otherwise the generic chart icon (e.g. a staff member with no enrollment).
   const masteryPercent = deriveProgressSummary(learningSession?.enrollment?.progress, learningSession?.course).mastery;
   const masteryHasValue = Number.isFinite(Number(masteryPercent));
   const scheduleFiles = scheduleTopic ? courseOps.getScheduleFiles(scheduleTopic) : [];

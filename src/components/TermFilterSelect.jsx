@@ -1,6 +1,6 @@
 import React from 'react';
 
-// Shared Term dropdown for overseer observation surfaces. "All terms" ('') is always offered;
+// Shared Term dropdown for staff observation surfaces. "All terms" ('') is always offered;
 // the default selection is the current term (set by useTermFilter). Renders nothing when the
 // course has no terms, so schedule-less/legacy courses show no filter.
 export default function TermFilterSelect({ terms, termId, onChange, className = '', label = 'Term' }) {

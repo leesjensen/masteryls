@@ -46,7 +46,7 @@ export function canViewLikertResults(showResults, user, courseId = undefined) {
     return true;
   }
 
-  return Boolean(user?.canOverseeCourse?.(courseId) || user?.isRoot?.() || (!courseId && (user?.isEditor?.() || user?.isMentor?.())));
+  return Boolean(user?.isStaff?.(courseId) || user?.isRoot?.() || (!courseId && (user?.isEditor?.() || user?.isMentor?.())));
 }
 
 function parseTableRow(line) {

@@ -260,7 +260,7 @@ function ClassroomPage() {
                 return;
               }
             } else if (isMasteryRoute) {
-              // Mastery roster (overseer) or per-learner view. Not persisted as the landing topic.
+              // Mastery roster (staff) or per-learner view. Not persisted as the landing topic.
               topic = courseOps.getMasteryTopic(course, enrollment);
               if (!topic) {
                 redirectToDefaultTopic();

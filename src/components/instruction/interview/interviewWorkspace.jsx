@@ -161,7 +161,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
       speakerName: 'You',
       speakerRole: '',
       text,
-      // Overseer-only paste annotation (learner never sees it); omit when there was no paste.
+      // Staff-only paste annotation (learner never sees it); omit when there was no paste.
       ...messagePasteFields(meta, text),
     };
 

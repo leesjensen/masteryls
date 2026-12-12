@@ -493,7 +493,7 @@ test('findCanvasLearner matches on email or login id, case-insensitively, and re
   assert.equal(findCanvasLearner(users, ''), null);
 });
 
-test('canvasgradebook userLookup returns the learner Canvas user id for a mentor overseer', async () => {
+test('canvasgradebook userLookup returns the learner Canvas user id for a mentor staff', async () => {
   const { fetchFn, calls } = buildFetchStub(); // search_users returns id 77
   const handler = createCanvasGradebookHandler({
     createSupabaseClientFromAuthHeader: () =>
@@ -548,7 +548,7 @@ test('canvasgradebook userLookup returns null when the learner is not in the Can
   assert.equal(body.canvasUserId, null);
 });
 
-test('canvasgradebook userLookup denies a non-overseer (plain learner self)', async () => {
+test('canvasgradebook userLookup denies a non-staff user (plain learner self)', async () => {
   const { fetchFn, calls } = buildFetchStub();
   const handler = createCanvasGradebookHandler({
     createSupabaseClientFromAuthHeader: () =>
@@ -612,7 +612,7 @@ test('buildRosterGradeSummaries maps batched submissions by email and filters da
   assert.equal(grades['two@test.com'].assignments[0].excused, true);
 });
 
-test('canvasgradebook fetches roster grades in a bounded batch for an overseer', async () => {
+test('canvasgradebook fetches roster grades in a bounded batch for a staff member', async () => {
   const calls = [];
   const fetchFn = async (url) => {
     calls.push(url);
@@ -760,7 +760,7 @@ test('canvasgradebook grades mode returns found:false when the learner is not in
   assert.deepEqual(body.assignments, []);
 });
 
-test('canvasgradebook grades mode denies a non-overseer viewing another learner', async () => {
+test('canvasgradebook grades mode denies a non-staff user viewing another learner', async () => {
   const { fetchFn, calls } = buildFetchStub();
   const handler = createCanvasGradebookHandler({
     createSupabaseClientFromAuthHeader: () =>

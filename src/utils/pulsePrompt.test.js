@@ -56,7 +56,7 @@ test('pulse prompt specifies the standard evidence-first Markdown layout and pre
   assert.match(prompt, /progress events, attendance sessions, and scheduled assignments are limited to the selected term/);
   assert.match(prompt, /Return Markdown only/);
 
-  assert.match(prompt, /Write for a course overseer .* in the third person/);
+  assert.match(prompt, /Write for course staff .* in the third person/);
   assert.doesNotMatch(prompt, /Write the body directly to the learner in the second person/);
 });
 
@@ -77,6 +77,6 @@ test('learner pulse prompt is written directly to the learner in the second pers
   assert.match(prompt, /If that field is absent, do not say or imply that Canvas granted an extension/);
   assert.match(prompt, /## Ongoing threads/);
   assert.match(prompt, /\{\{MASTERY_TREND_CHART\}\}/);
-  assert.doesNotMatch(prompt, /Write for a course overseer/);
+  assert.doesNotMatch(prompt, /Write for course staff/);
   assert.doesNotMatch(prompt, /# Fall Term \| Jordan Lee Pulse/);
 });

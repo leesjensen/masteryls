@@ -396,31 +396,6 @@ class Service {
   }
 
   /**
-   * Returns the user IDs of a course's staff: its editors and mentors, plus root users. RLS lets an
-   * editor read the course's editor/mentor roles but not root roles (those come back only when the
-   * viewer is root), so for an editor the root users are simply absent.
-   */
-  async getCourseStaffUserIds(courseId: string): Promise<string[]> {
-    const { data, error } = await this.supabase.from('role').select('user').or(`right.eq.root,and(object.eq.${courseId},right.in.(editor,mentor))`);
-    if (error) throw new Error(error.message);
-    return [...new Set((data || []).map((row: any) => row.user).filter(Boolean).map(String))];
-  }
-
-  /** Returns course-scoped editor and mentor user IDs for pulse roster exclusions. */
-  async getCoursePulseExcludedUserIds(courseId: string): Promise<string[]> {
-    const { data, error } = await this.supabase.from('role').select('user').eq('object', courseId).in('right', ['editor', 'mentor']);
-    if (error) throw new Error(error.message);
-    return [
-      ...new Set(
-        (data || [])
-          .map((row: any) => row.user)
-          .filter(Boolean)
-          .map(String),
-      ),
-    ];
-  }
-
-  /**
    * Retrieves users currently enrolled in a specific course.
    * @param courseId - The course ID to load enrolled users for.
    * @returns An array of User objects for enrolled learners.
@@ -741,7 +716,7 @@ class Service {
 
   /**
    * Retrieves the sections defined for a course (Term/Schedule/Section model). Publicly readable;
-   * used to resolve a learner's schedule and for overseer section filtering.
+   * used to resolve a learner's schedule and for staff section filtering.
    * @param catalogId - The course catalog ID.
    */
   async getCourseSections(catalogId: string): Promise<any[]> {
@@ -1048,7 +1023,7 @@ class Service {
 
   /**
    * Opens a new attendance session (closing any open one) and returns it, including its code.
-   * Only course overseers may open attendance.
+   * Only course staff may open attendance.
    * @param catalogId - The course catalog ID.
    * @param questions - Questions to ask when learners check in: [{ id, type, prompt, choices }].
    */
@@ -1086,7 +1061,7 @@ class Service {
 
   /**
    * Returns the course's open attendance session (including its code), or null. Only readable
-   * by course overseers.
+   * by course staff.
    * @param catalogId - The course catalog ID.
    */
   async getOpenAttendance(catalogId: string, sectionId: string): Promise<any> {
@@ -1113,13 +1088,14 @@ class Service {
   }
 
   /**
-   * Returns the course's attendance sessions (without codes) and the enrolled learner count.
+   * Returns the course's attendance sessions (without codes) and the enrolled learner count. Course
+   * staff are never counted (attendance is for learners only; decided in the database).
    * @param catalogId - The course catalog ID.
    * @returns { enrolledCount, sessions: [{ id, openedAt, closedAt, questions, attendeeCount, answerTally }] }
    *          answerTally is { [questionId]: { [choice]: count } } for charting the question results.
    */
-  async getAttendanceSessions(catalogId: string, sectionId: string | null = null, excludeCourseStaff = false): Promise<{ enrolledCount: number; sessions: any[] }> {
-    const { data, error } = await this.supabase.rpc('attendance_sessions', { p_catalog_id: catalogId, p_section_id: sectionId, p_exclude_course_staff: excludeCourseStaff });
+  async getAttendanceSessions(catalogId: string, sectionId: string | null = null): Promise<{ enrolledCount: number; sessions: any[] }> {
+    const { data, error } = await this.supabase.rpc('attendance_sessions', { p_catalog_id: catalogId, p_section_id: sectionId });
     if (error) {
       throw new Error(error.message);
     }
@@ -1336,7 +1312,7 @@ class Service {
   }
 
   // Aggregated topic views, active time, and unique completed interactions per topic (server-side;
-  // no row cap). The RPC restricts a learner to their own rows and admits overseers for section/learner filtering.
+  // no row cap). The RPC restricts a learner to their own rows and admits staff for section/learner filtering.
   async getTopicViewsEvidence(params: { catalogId: string; startAt?: string | null; endAt?: string | null; sectionId?: string | null; learnerId?: string | null }): Promise<any> {
     const { data, error } = await this.supabase.rpc('topic_views_evidence', {
       p_catalog_id: params.catalogId,
@@ -1633,7 +1609,7 @@ class Service {
   /**
    * Resolves a learner's numeric Canvas user id (via the canvasgradebook edge function) so the
    * client can link to their Canvas grades page. Returns canvasUserId: null when the learner is
-   * not found in the Canvas course. Restricted server-side to course overseers (root/editor/mentor).
+   * not found in the Canvas course. Restricted server-side to course staff (root/editor/mentor).
    */
   async getCanvasLearnerId(params: { courseId: string; catalogId?: string; learnerEmail: string }): Promise<{ canvasUserId: number | null; error?: string }> {
     const { data, error } = await this.invokeEdge('canvasgradebook', {

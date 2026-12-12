@@ -36,9 +36,6 @@ function offlineEnrollmentFromPackage(coursePackage, user) {
   };
 }
 
-// Picker value for course staff joining without a section (never a real section id).
-const NO_SECTION = '__no-section__';
-
 export default function DashboardView({ courseOps, service, user }) {
   if (!user) return null;
 
@@ -197,11 +194,10 @@ export default function DashboardView({ courseOps, service, user }) {
     };
   }, [service, enrollments, dashboardOffline]);
 
-  const enrollInCourse = async (catalogEntry, sectionId) => {
+  // `staff` enrolls without a section on purpose (never auto-placed into the course's only section).
+  const enrollInCourse = async (catalogEntry, sectionId, { staff = false } = {}) => {
     const cardColor = pickEnrollmentCardColor(enrollments);
-    // NO_SECTION is a deliberate staff choice: never auto-assign the course's only section.
-    const unsectioned = sectionId === NO_SECTION;
-    const newEnrollment = await service.createEnrollment(user.id, catalogEntry, { cardColor }, unsectioned ? null : sectionId, { autoAssignSection: !unsectioned });
+    const newEnrollment = await service.createEnrollment(user.id, catalogEntry, { cardColor }, sectionId, { autoAssignSection: !staff });
     if (!newEnrollment) throw new Error('Failed to create enrollment');
 
     setEnrollments((prev) => new Map(prev).set(catalogEntry.id, newEnrollment));
@@ -209,6 +205,13 @@ export default function DashboardView({ courseOps, service, user }) {
 
   const addEnrollment = async (catalogEntry) => {
     if (enrollments.has(catalogEntry.id)) return;
+
+    // Course staff (root/editor/mentor) never join a section: sections are learner rosters, and
+    // attendance and pulses are for learners only. They pick which schedule to view in the course.
+    if (user?.isStaff?.(catalogEntry.id)) {
+      await enrollInCourse(catalogEntry, null, { staff: true });
+      return;
+    }
 
     let sections = [];
     let schedules = [];
@@ -228,15 +231,6 @@ export default function DashboardView({ courseOps, service, user }) {
     // Only offer sections whose scheduled term includes today (a section with no schedule, or an
     // undated schedule, is always open). The chosen section is fixed after enrolling.
     const open = enrollableSections(sections, schedules);
-
-    // Course staff (root/editor/mentor) may join without a section, so they always choose — "No
-    // section" first — instead of being auto-placed into a learner roster.
-    if (user?.canOverseeCourse?.(catalogEntry.id)) {
-      setSectionEnroll({ catalogEntry, sections: open, staff: true });
-      setSelectedSectionId(NO_SECTION);
-      sectionDialogRef.current?.showModal();
-      return;
-    }
 
     if (open.length === 0) {
       // The course has sections but none are currently open for enrollment.
@@ -420,7 +414,7 @@ export default function DashboardView({ courseOps, service, user }) {
         }
       />
       <Modal dialogRef={sectionDialogRef} size="sm" onCancel={cancelSectionEnroll}>
-        {!sectionEnroll?.staff && (sectionEnroll?.sections?.length || 0) === 0 ? (
+        {(sectionEnroll?.sections?.length || 0) === 0 ? (
           <>
             <h2 className="text-base font-semibold text-gray-800 mb-1">No open sections</h2>
             <p className="text-sm text-gray-600 mb-4">
@@ -436,18 +430,9 @@ export default function DashboardView({ courseOps, service, user }) {
           <>
             <h2 className="text-base font-semibold text-gray-800 mb-1">Choose a section</h2>
             <p className="text-sm text-gray-600 mb-3">
-              {sectionEnroll?.staff ? (
-                <>
-                  You help run <b>{sectionEnroll?.catalogEntry?.title || sectionEnroll?.catalogEntry?.name}</b>, so you can join without a section, or pick one to experience the course as a learner in it.
-                </>
-              ) : (
-                <>
-                  <b>{sectionEnroll?.catalogEntry?.title || sectionEnroll?.catalogEntry?.name}</b> has more than one section. Pick the one you are taking — this can’t be changed after you enroll.
-                </>
-              )}
+              <b>{sectionEnroll?.catalogEntry?.title || sectionEnroll?.catalogEntry?.name}</b> has more than one section. Pick the one you are taking — this can’t be changed after you enroll.
             </p>
             <Select value={selectedSectionId} onChange={(e) => setSelectedSectionId(e.target.value)} className="mb-4" aria-label="Section">
-              {sectionEnroll?.staff && <option value={NO_SECTION}>No section</option>}
               {(sectionEnroll?.sections || []).map((section) => (
                 <option key={section.id} value={section.id}>
                   {section.title || 'Section'}

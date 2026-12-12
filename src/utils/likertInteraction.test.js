@@ -64,11 +64,11 @@ test('canViewLikertResults allows all users when showResults=always', () => {
   assert.equal(canViewLikertResults('always', {}), true);
 });
 
-test('canViewLikertResults restricts editor mode to course overseers', () => {
-  const rootUser = { isRoot: () => true, isEditor: () => false, canOverseeCourse: () => true };
-  const editorUser = { isRoot: () => false, isEditor: () => true, canOverseeCourse: (courseId) => courseId === 'course-1' };
-  const mentorUser = { isRoot: () => false, isEditor: () => false, isMentor: () => true, canOverseeCourse: (courseId) => courseId === 'course-1' };
-  const learnerUser = { isRoot: () => false, isEditor: () => false, isMentor: () => false, canOverseeCourse: () => false };
+test('canViewLikertResults restricts editor mode to course staff', () => {
+  const rootUser = { isRoot: () => true, isEditor: () => false, isStaff: () => true };
+  const editorUser = { isRoot: () => false, isEditor: () => true, isStaff: (courseId) => courseId === 'course-1' };
+  const mentorUser = { isRoot: () => false, isEditor: () => false, isMentor: () => true, isStaff: (courseId) => courseId === 'course-1' };
+  const learnerUser = { isRoot: () => false, isEditor: () => false, isMentor: () => false, isStaff: () => false };
 
   assert.equal(canViewLikertResults('editor', rootUser), true);
   assert.equal(canViewLikertResults('editor', editorUser, 'course-1'), true);

@@ -58,4 +58,4 @@ Attendance is enabled per section. Instructors open a session for a section; lea
 
 ## Access control and server functions
 
-RLS policies restrict operational data by enrollment and course role. Root and course editors manage course structure; mentors can oversee course learners but do not edit terms or sections. Attendance check-ins and progress writes use RPCs to enforce server-side rules. Privileged Canvas, Gemini, GitHub snapshot, and aggregate operations are implemented in Supabase Edge Functions.
+RLS policies restrict operational data by enrollment and course role. Root and course editors manage course structure; mentors are course staff who can view and observe learners but do not edit terms or sections. Attendance check-ins and progress writes use RPCs to enforce server-side rules. Privileged Canvas, Gemini, GitHub snapshot, and aggregate operations are implemented in Supabase Edge Functions.

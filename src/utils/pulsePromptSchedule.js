@@ -27,11 +27,9 @@ export function isWithinScheduleWindow(schedule, today = localIsoDate()) {
   return true;
 }
 
-/** Explicit enrollment preference wins; otherwise course overseers default to reminders off. */
-export function arePulseRemindersDisabled(enrollment, user, courseId) {
-  const configured = enrollment?.settings?.pulsePromptsDisabled;
-  if (typeof configured === 'boolean') return configured;
-  return Boolean(user?.canOverseeCourse?.(courseId));
+/** True when the learner turned reminders off for this enrollment. (Staff never get reminders.) */
+export function arePulseRemindersDisabled(enrollment) {
+  return enrollment?.settings?.pulsePromptsDisabled === true;
 }
 
 function toMs(value) {

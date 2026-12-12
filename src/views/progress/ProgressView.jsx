@@ -40,14 +40,14 @@ export default function ProgressView({ courseOps, service, user }) {
 
   const needsCourseScopedActivity = Boolean(user && !user.isRoot?.() && (user.isEditor?.() || user.isMentor?.()));
 
-  // Editors/root/mentors can scope activity to any learner in courses they oversee.
-  const canFilterLearners = Boolean(user && (filter.courseId ? user.canOverseeCourse?.(filter.courseId) : user.isRoot?.() || user.isEditor?.() || user.isMentor?.()));
+  // Staff (root/editors/mentors) can scope activity to any learner in the courses they staff.
+  const canFilterLearners = Boolean(user && user.isStaff?.(filter.courseId || undefined));
 
   const availableCourses = React.useMemo(() => {
     const catalog = service?.courseCatalog?.() || [];
     if (!user) return [];
     if (user.isRoot?.()) return catalog;
-    return catalog.filter((entry) => user.canOverseeCourse?.(entry.id) || enrolledCourseIds.has(entry.id));
+    return catalog.filter((entry) => user.isStaff?.(entry.id) || enrolledCourseIds.has(entry.id));
   }, [service, user, enrolledCourseIds]);
 
   useEffect(() => {

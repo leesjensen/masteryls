@@ -1,4 +1,4 @@
-// Shared helpers for filtering overseer "observation" surfaces (the interview All-evaluations
+// Shared helpers for filtering staff "observation" surfaces (the interview All-evaluations
 // navigator and the per-interaction response review) by course term. A learner belongs to a
 // term through their enrollment's section (section.termId); the current term (today within its
 // date range) is the default selection. Kept pure/React-free so it is unit-tested directly.
