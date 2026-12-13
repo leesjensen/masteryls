@@ -303,3 +303,27 @@ test('schedule editor confirms before switching files with unsaved changes', asy
   await expect(moduleInput).toHaveValue('Intro');
 });
 
+
+test('schedule editor starts an empty date picker on the previous date', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: scheduleCourseOverride() });
+  installScheduleRoutes(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Schedule').click();
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.getByPlaceholder('Module').first()).toHaveValue('Intro');
+
+  // A new session's empty picker fills with the previous session's date when activated.
+  const sessionDates = page.locator('input[type="date"].text-xs');
+  const firstSessionDate = await sessionDates.first().inputValue();
+  expect(firstSessionDate).toMatch(/^\d{4}-01-08$/);
+  await page.getByRole('button', { name: '+ Add session' }).click();
+  await expect(sessionDates).toHaveCount(2);
+  await expect(sessionDates.nth(1)).toHaveValue('');
+  await sessionDates.nth(1).click();
+  await expect(sessionDates.nth(1)).toHaveValue(firstSessionDate);
+
+  // A picker that already has a date is left alone.
+  await sessionDates.first().click();
+  await expect(sessionDates.first()).toHaveValue(firstSessionDate);
+});

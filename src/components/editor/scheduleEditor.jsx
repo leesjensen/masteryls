@@ -8,6 +8,7 @@ import Splitter from '../Splitter.jsx';
 import useSplitPaneState from '../../hooks/useSplitPaneState.jsx';
 import { useAlert } from '../../contexts/AlertContext.jsx';
 import { buildWeeks, delimitScheduleTopLinks, parseScheduleMarkdown, serializeScheduleMarkdown } from '../../utils/scheduleMarkdown';
+import { defaultPickerDate, pickerValueFromTextDate, textDateFromPickerValue } from '../../utils/scheduleDatePicker.js';
 
 const ADD_ITEM_MENU_OPTION = '__add_item_menu__';
 const NEW_MANUAL_ITEM_OPTION = '__new_manual_item__';
@@ -129,73 +130,12 @@ function groupSessionsByWeek(rows) {
   return groups;
 }
 
-function pickerValueFromTextDate(value) {
-  const raw = String(value || '').trim();
-  if (!raw) {
-    return '';
+// An empty date picker would open on today; fill it first so it opens on the previous
+// entry's date (or today when there is none).
+function fillEmptyDate(event, previousDates, apply) {
+  if (!event.currentTarget.value) {
+    apply(textDateFromPickerValue(defaultPickerDate(previousDates)));
   }
-
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    return raw;
-  }
-
-  // Support schedule formats like "Tue Jan 13", "Jan 13", "Tue Jan 13 2027", "Jan 13 2027".
-  const partsMatch = raw.match(/^(?:[A-Za-z]{3}\s+)?([A-Za-z]{3,9})\s+(\d{1,2})(?:\s+(\d{4}))?$/);
-  if (partsMatch) {
-    const monthText = partsMatch[1].slice(0, 3).toLowerCase();
-    const day = Number(partsMatch[2]);
-    const parsedYear = partsMatch[3] ? Number(partsMatch[3]) : NaN;
-    const monthMap = {
-      jan: 1,
-      feb: 2,
-      mar: 3,
-      apr: 4,
-      may: 5,
-      jun: 6,
-      jul: 7,
-      aug: 8,
-      sep: 9,
-      oct: 10,
-      nov: 11,
-      dec: 12,
-    };
-
-    const month = monthMap[monthText];
-    if (month && day >= 1 && day <= 31) {
-      const year = Number.isFinite(parsedYear) ? parsedYear : new Date().getFullYear();
-      const mm = String(month).padStart(2, '0');
-      const dd = String(day).padStart(2, '0');
-      return `${year}-${mm}-${dd}`;
-    }
-  }
-
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) {
-    return '';
-  }
-
-  return parsed.toISOString().slice(0, 10);
-}
-
-function textDateFromPickerValue(value) {
-  const raw = String(value || '').trim();
-  if (!raw) {
-    return '';
-  }
-
-  const parsed = new Date(`${raw}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) {
-    return raw;
-  }
-
-  return new Intl.DateTimeFormat('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
-    .format(parsed)
-    .replace(',', '');
 }
 
 function SortableTopicItem({ item, field, row, learningSession, getLinkedTopic, editingItemKey, setEditingItemKey, updateItem, removeItem }) {
@@ -247,7 +187,7 @@ function SortableTopicItem({ item, field, row, learningSession, getLinkedTopic, 
   );
 }
 
-function SortableSessionCard({ row, sessionIndex, learningSession, selectedFileRepoPath, dueLinkedHrefs, topicsCoveredLinkedHrefs, updateWeek, removeSession, addTopicLink, addItem, updateItem, removeItem, moveItem, getLinkedTopic }) {
+function SortableSessionCard({ row, previousDates, sessionIndex, learningSession, selectedFileRepoPath, dueLinkedHrefs, topicsCoveredLinkedHrefs, updateWeek, removeSession, addTopicLink, addItem, updateItem, removeItem, moveItem, getLinkedTopic }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   const [editingItemKey, setEditingItemKey] = React.useState('');
   const [activeDrag, setActiveDrag] = React.useState(null);
@@ -262,7 +202,7 @@ function SortableSessionCard({ row, sessionIndex, learningSession, selectedFileR
       <div className="grid grid-cols-1 gap-2 items-start sm:grid-cols-[90px_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
         <div className="w-[90px] whitespace-nowrap border border-blue-300 rounded px-2 py-1 text-xs bg-white text-blue-800 font-semibold text-center">Session {sessionIndex + 1}</div>
         <div className="min-w-0 flex items-center gap-2 sm:col-auto">
-          <input type="date" value={pickerValueFromTextDate(row.date)} onChange={(e) => updateWeek(row.id, { date: textDateFromPickerValue(e.target.value) })} className="min-w-0 w-full sm:w-[150px] border border-gray-300 rounded px-2 py-1 text-xs" />
+          <input type="date" value={pickerValueFromTextDate(row.date)} onPointerDown={(e) => fillEmptyDate(e, previousDates, (date) => updateWeek(row.id, { date }))} onChange={(e) => updateWeek(row.id, { date: textDateFromPickerValue(e.target.value) })} className="min-w-0 w-full sm:w-[150px] border border-gray-300 rounded px-2 py-1 text-xs" />
         </div>
         <input className="min-w-0 w-full border border-gray-300 rounded px-2 py-1 text-xs" value={row.module} onChange={(e) => updateWeek(row.id, { module: e.target.value })} placeholder="Module" />
         <div className="flex justify-end items-center gap-2 text-xs whitespace-nowrap sm:justify-end">
@@ -676,6 +616,12 @@ export default function ScheduleEditor({ courseOps, learningSession }) {
     return topicByRepoPath.get(repoPath) || null;
   }
 
+  function previousSessionDates(rowId) {
+    const rows = model.weeks || [];
+    const index = rows.findIndex((row) => row.id === rowId);
+    return rows.slice(0, Math.max(index, 0)).map((row) => row.date);
+  }
+
   function handleSessionDragEnd(event) {
     const { active, over } = event;
     if (!active || !over || active.id === over.id) {
@@ -765,7 +711,7 @@ export default function ScheduleEditor({ courseOps, learningSession }) {
 
                           <div className="space-y-3">
                             {group.sessions.map((row, sessionIndex) => (
-                              <SortableSessionCard key={row.id} row={row} sessionIndex={sessionIndex} learningSession={learningSession} selectedFileRepoPath={selectedFile?.repoPath || ''} dueLinkedHrefs={dueLinkedHrefs} topicsCoveredLinkedHrefs={topicsCoveredLinkedHrefs} updateWeek={updateWeek} removeSession={removeSession} addTopicLink={addTopicLink} addItem={addItem} updateItem={updateItem} removeItem={removeItem} moveItem={moveItem} getLinkedTopic={getLinkedTopic} />
+                              <SortableSessionCard key={row.id} row={row} previousDates={previousSessionDates(row.id)} sessionIndex={sessionIndex} learningSession={learningSession} selectedFileRepoPath={selectedFile?.repoPath || ''} dueLinkedHrefs={dueLinkedHrefs} topicsCoveredLinkedHrefs={topicsCoveredLinkedHrefs} updateWeek={updateWeek} removeSession={removeSession} addTopicLink={addTopicLink} addItem={addItem} updateItem={updateItem} removeItem={removeItem} moveItem={moveItem} getLinkedTopic={getLinkedTopic} />
                             ))}
                           </div>
 
@@ -787,7 +733,7 @@ export default function ScheduleEditor({ courseOps, learningSession }) {
                 {model.specialDays.map((day, index) => (
                   <div key={day.id || index} className="grid grid-cols-12 gap-2 items-center">
                     <div className="col-span-3 min-w-0 flex items-center gap-2">
-                      <input type="date" value={pickerValueFromTextDate(day.dateText)} onChange={(e) => updateSpecialDay(index, { dateText: textDateFromPickerValue(e.target.value) })} className="w-[150px] border border-gray-300 rounded px-2 py-1 text-sm" />
+                      <input type="date" value={pickerValueFromTextDate(day.dateText)} onPointerDown={(e) => fillEmptyDate(e, model.specialDays.slice(0, index).map((d) => d.dateText), (dateText) => updateSpecialDay(index, { dateText }))} onChange={(e) => updateSpecialDay(index, { dateText: textDateFromPickerValue(e.target.value) })} className="w-[150px] border border-gray-300 rounded px-2 py-1 text-sm" />
                     </div>
                     <input value={day.label || ''} onChange={(e) => updateSpecialDay(index, { label: e.target.value })} placeholder="Label" className="col-span-4 border border-gray-300 rounded px-2 py-1 text-sm" />
                     <input value={day.notes || ''} onChange={(e) => updateSpecialDay(index, { notes: e.target.value })} placeholder="Notes" className="col-span-4 border border-gray-300 rounded px-2 py-1 text-sm" />

@@ -244,7 +244,7 @@ The classroom table of contents has a **Terms & Sections** entry for root users 
 
 The **Schedules** panel manages schedule records independently from terms. Create a schedule, copy an existing schedule, edit its title or date range, and assign it to sections. A schedule can be shared by sections in different terms. **View** opens the schedule in the classroom.
 
-The schedule editor edits Markdown content only: weeks and sessions, external links, and special days. Its title and date range are managed in the Schedules panel. Session due items can provide due-date labels in the topic list. A section-assigned schedule is locked for learners; older courses without database schedule records can continue to use legacy `course.json` schedule files.
+The schedule editor edits Markdown content only: weeks and sessions, external links, and special days. Its title and date range are managed in the Schedules panel. When you open an empty date picker for a session or special day, it fills in the previous entry's date (or today, if there is none) so you can pick a nearby date quickly. Session due items can provide due-date labels in the topic list. A section-assigned schedule is locked for learners; older courses without database schedule records can continue to use legacy `course.json` schedule files.
 
 ### Attendance
 
