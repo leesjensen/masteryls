@@ -1382,3 +1382,42 @@ test('closing a commit diff does not crash the editor', async ({ page }) => {
   await expect(page.getByText('markdown!').first()).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
+
+test('editor preview scroll sync aligns by source line, not scroll percentage', async ({ page }) => {
+  await initAndOpenBasicCourse({ page });
+
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.getByRole('code')).toContainText('# Home');
+
+  // 80 soft-wrapped lines render as one short paragraph, so a percentage-based sync would put the
+  // preview far past "Sync target" when the editor shows it at the top.
+  const softLines = Array.from({ length: 80 }, (_, i) => `soft line ${i}`).join('\n');
+  const tail = Array.from({ length: 80 }, (_, i) => `Tail paragraph ${i}`).join('\n\n');
+  const markdown = `# Home\n\n${softLines}\n\n## Sync target\n\n${tail}\n`;
+  const targetLine = markdown.split('\n').indexOf('## Sync target') + 1;
+  await setMonacoModelValue(page, '# Home', markdown);
+
+  const preview = page.locator('[data-editor-preview-scroll-container="true"]');
+  const target = preview.getByRole('heading', { name: 'Sync target' });
+  await expect(target).toBeVisible();
+  await expect(preview.locator(`[data-source-line="${targetLine}"]`)).toHaveCount(1);
+
+  const offsetFromPreviewTop = async () =>
+    target.evaluate((el) => {
+      const container = el.closest('[data-editor-preview-scroll-container="true"]') as HTMLElement;
+      return el.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    });
+
+  // Editor -> preview: put the target line at the top of the editor.
+  await page.evaluate((line) => {
+    const editor = (window as any).monaco.editor.getEditors()[0];
+    editor.setScrollTop(editor.getTopForLineNumber(line));
+  }, targetLine);
+  await expect.poll(offsetFromPreviewTop).toBeGreaterThan(-20);
+  expect(Math.abs(await offsetFromPreviewTop())).toBeLessThan(20);
+
+  // Preview -> editor: scroll the preview back to the top with the wheel and the editor follows.
+  await preview.hover();
+  await page.mouse.wheel(0, -100000);
+  await expect.poll(() => page.evaluate(() => (window as any).monaco.editor.getEditors()[0].getScrollTop())).toBe(0);
+});

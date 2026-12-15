@@ -18,6 +18,7 @@ import { classifyVideoLink } from '../utils/videoLinks';
 import { getNextScheduleDate, scheduleRowStatus } from '../utils/scheduleMarkdown';
 import { StickyNote } from 'lucide-react';
 import { markdownSanitizeSchema, sanitizeInlineStyle } from './markdownSanitize';
+import { rehypeSourceLines } from '../utils/scrollSyncAnchors';
 
 const BlockCodeContext = React.createContext(false);
 
@@ -74,7 +75,7 @@ function scheduleDateTextFromTableRow(node) {
   return secondCellText;
 }
 
-export default function Markdown({ learningSession, content, languagePlugins = [], noteMessages = [], onMakeHeadingActive = null, onVideoLinkActivate = null }) {
+export default function Markdown({ learningSession, content, languagePlugins = [], noteMessages = [], onMakeHeadingActive = null, onVideoLinkActivate = null, sourceLines = false }) {
   const { searchResults } = useSearchResults();
   const navigate = useNavigate();
   const containerRef = React.useRef(null);
@@ -433,7 +434,7 @@ export default function Markdown({ learningSession, content, languagePlugins = [
 
   return (
     <div ref={containerRef}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]} rehypePlugins={[[rehypeRaw], [rehypeSanitize, markdownSanitizeSchema], [rehypeMermaid, { mermaidConfig: { theme: 'default', securityLevel: 'strict' } }]]} components={components} urlTransform={markdownUrlTransform}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]} rehypePlugins={[[rehypeRaw], [rehypeSanitize, markdownSanitizeSchema], ...(sourceLines ? [[rehypeSourceLines]] : []), [rehypeMermaid, { mermaidConfig: { theme: 'default', securityLevel: 'strict' } }]]} components={components} urlTransform={markdownUrlTransform}>
         {content}
       </ReactMarkdown>
     </div>

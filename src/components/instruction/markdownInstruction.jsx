@@ -235,7 +235,7 @@ export default function MarkdownInstruction({ courseOps, learningSession, user, 
   let markdownComponent = null;
   if (markdown) {
     const headingAction = canDiscuss ? onMakeHeadingActive : null;
-    markdownComponent = <Markdown learningSession={learningSession} content={markdown} languagePlugins={languagePlugins} noteMessages={noteMessages} onMakeHeadingActive={headingAction} onVideoLinkActivate={instructionState === 'learning' ? handleVideoLinkActivate : null} />;
+    markdownComponent = <Markdown learningSession={learningSession} content={markdown} languagePlugins={languagePlugins} noteMessages={noteMessages} onMakeHeadingActive={headingAction} onVideoLinkActivate={instructionState === 'learning' ? handleVideoLinkActivate : null} sourceLines={instructionState === 'preview'} />;
   }
 
   return (
