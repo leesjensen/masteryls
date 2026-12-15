@@ -130,7 +130,15 @@ Content may include:
 
 Some topics are standard reading topics, while others are special topic types such as schedules, embedded content, projects, or exams.
 
-DRA and Interview topics are interactive assessments with their own learner workspaces. Authors may provide practice mode and a final assessment; follow the instructions shown in the topic. For an Interview final, the author may also provide final instructions that appear when you start the final — read them and confirm you understand before the final begins. An Interview final can only be started once. Only one interview — practice or final — can be in progress at a time, and there is no Cancel: finish the current one with **Complete assessment** before starting another. If you leave and come back before finishing, the topic reopens that interview where you left off. If you choose **Complete assessment** partway through a session, the conversation you've had in that session is still evaluated. A final is scored against the whole assessment, though: if you complete an Interview final before finishing all of its sessions, or a DRA final before writing up all of its stages, each unfinished session or stage counts as 0, which significantly lowers your score. The confirmation dialog warns you how much is unfinished before you commit, and the Evaluation shows an **Ended early** notice. If a DRA or Interview can't load your saved work (for example, during a brief connection problem), it shows a message with a **Try again** button rather than an empty assessment — your work is still saved, so try again rather than starting over. Saving also retries a brief connection drop on its own. If saving still fails, an Interview shows a warning with a **Try again** button (your conversation stays on screen and is saved with your next action), and a DRA keeps your work marked unsaved so you can press **Save** once you're back online. Starting or completing an interview only takes effect once it has been saved — if you see a warning, press the button again. A response you've started typing but haven't sent is saved in your browser, so it's still there if you switch tabs (for example, to reread the scenario), reload the page, or close the browser and come back later on the same device. It's cleared once you send it.
+DRA and Interview topics are interactive assessments with their own learner workspaces. Authors may provide practice mode and a final assessment; follow the instructions shown in the topic. For an Interview final, the author may also provide final instructions that appear when you start the final — read them and confirm you understand before the final begins.
+
+An Interview final can only be started once, and only one interview (practice or final) can be in progress at a time. There is no Cancel: finish the current one with **Complete assessment** before starting another. If you leave before finishing, the topic reopens where you left off when you return.
+
+**Finishing early counts:** When you complete a final assessment partway through, unfinished sessions or stages count as 0 and significantly lower your score. The confirmation dialog warns you how much is unfinished before you commit, and your Evaluation shows an **Ended early** notice.
+
+**If work doesn't load:** If a DRA or Interview shows an error loading your saved work, tap **Try again** rather than restarting — your work is still saved. Saving automatically retries brief connection drops. If saving still fails, an Interview shows a warning with **Try again** (your conversation stays on screen), and a DRA marks your work unsaved so you can **Save** once back online. Changes only take effect once saved — if you see a warning, press the button again.
+
+**Browser drafts:** Unsent messages are automatically saved in your browser, so they're still there if you switch tabs, reload, or close the app and come back later on the same device. Drafts are cleared once you send them.
 
 ## 7. Using the Discussion and Notes Panel
 
@@ -171,6 +179,7 @@ If the course includes a schedule, you can open it from the toolbar.
 - Follow the schedule assigned to your section. The schedule selector is locked for learners in section-based courses.
 - In older courses that still use legacy schedule files, a selector may be available.
 - Follow due dates and recommended sequence.
+- Click a session row (anywhere except a link) to highlight it in green. The topics it links to are highlighted in green in the topic list, and their modules expand. Click another row to move the highlight, or click the same row again to clear it. The highlight lasts until you reload the page.
 
 If due dates are connected to topics, you may also see abbreviated due-date markers in the topic list.
 

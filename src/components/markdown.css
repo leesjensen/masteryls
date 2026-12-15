@@ -906,6 +906,30 @@ html.window-blurred .markdown-body ::selection {
   vertical-align: middle;
 }
 
+/* A clicked (selected) schedule session: green, and it wins over the past/today/next tints
+   because it comes later with equal specificity. The matching dark values live in dark.css. */
+.markdown-body tr.schedule-row-selectable {
+  cursor: pointer;
+}
+
+.markdown-body tr.schedule-row-selectable:focus-visible {
+  outline: 2px solid var(--md-accent);
+  outline-offset: -2px;
+}
+
+.markdown-body tr.schedule-row-selected[data-schedule-selected] {
+  background: #dcfce7;
+  color: inherit;
+}
+
+.markdown-body tr.schedule-row-selected td {
+  opacity: 1;
+}
+
+.markdown-body tr.schedule-row-selected td:first-child {
+  border-left: 3px solid #16a34a;
+}
+
 /* ==========================================================================
    Accessibility: honour reduced-motion by stilling every entrance animation,
    transition and hover transform the stylesheet adds.

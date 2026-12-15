@@ -9,6 +9,15 @@ function useModuleState(courseOps, course, currentTopic) {
     setOpenModuleIndexes(tocIndexes);
   };
 
+  // Expand the given modules (never collapses any), e.g. so a highlighted topic is visible.
+  const openModules = (indexes) => {
+    const missing = (indexes || []).filter((index) => index >= 0 && !openModuleIndexes.includes(index));
+    if (missing.length === 0) return;
+    const tocIndexes = [...openModuleIndexes, ...missing];
+    courseOps.saveEnrollmentUiSettings(course.id, { tocIndexes });
+    setOpenModuleIndexes(tocIndexes);
+  };
+
   useEffect(() => {
     const settings = courseOps.getEnrollmentUiSettings(course.id);
     if (currentTopic?.path) {
@@ -24,6 +33,7 @@ function useModuleState(courseOps, course, currentTopic) {
   return {
     openModuleIndexes,
     toggleModule,
+    openModules,
   };
 }
 

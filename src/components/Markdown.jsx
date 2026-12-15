@@ -19,6 +19,8 @@ import { getNextScheduleDate, scheduleRowStatus } from '../utils/scheduleMarkdow
 import { StickyNote } from 'lucide-react';
 import { markdownSanitizeSchema, sanitizeInlineStyle } from './markdownSanitize';
 import { rehypeSourceLines } from '../utils/scrollSyncAnchors';
+import useScheduleSessionSelection from '../hooks/useScheduleSessionSelection';
+import { toggleScheduleSessionSelection, topicIdsFromHrefs } from '../utils/scheduleSessionSelection';
 
 const BlockCodeContext = React.createContext(false);
 
@@ -73,6 +75,38 @@ function scheduleDateTextFromTableRow(node) {
   }
 
   return secondCellText;
+}
+
+// A schedule table body row the viewer can click (or focus + Enter/Space) to highlight that session
+// in green, along with the TOC topics it links to. Clicking it again, or another row, changes the
+// selection. Clicks on links/controls inside the row keep their normal behavior.
+function ScheduleSessionRow({ courseId, rowKey, className, dateStatus, rowProps, children }) {
+  const selection = useScheduleSessionSelection(courseId);
+  const selected = selection?.rowKey === rowKey;
+
+  function toggle(row) {
+    const hrefs = Array.from(row.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
+    toggleScheduleSessionSelection({ courseId, rowKey, topicIds: topicIdsFromHrefs(hrefs) });
+  }
+
+  function onClick(event) {
+    if (event.target.closest('a, button, input, select, textarea, label, summary')) return;
+    if (typeof window !== 'undefined' && String(window.getSelection?.() || '').trim()) return; // selecting text
+    toggle(event.currentTarget);
+  }
+
+  function onKeyDown(event) {
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    toggle(event.currentTarget);
+  }
+
+  const rowClassName = [className, 'schedule-row-selectable', selected ? 'schedule-row-selected' : ''].filter(Boolean).join(' ');
+  return (
+    <tr className={rowClassName} data-schedule-date-status={dateStatus || undefined} data-schedule-selected={selected ? 'true' : undefined} tabIndex={0} title={selected ? 'Click to clear the highlight' : 'Click to highlight this session and its topics'} onClick={onClick} onKeyDown={onKeyDown} {...rowProps}>
+      {children}
+    </tr>
+  );
 }
 
 export default function Markdown({ learningSession, content, languagePlugins = [], noteMessages = [], onMakeHeadingActive = null, onVideoLinkActivate = null, sourceLines = false }) {
@@ -259,6 +293,15 @@ export default function Markdown({ learningSession, content, languagePlugins = [
         const dateStatus = isSchedule ? scheduleRowStatus(dateText, nextSessionTimeRef.current) : null;
 
         const rowClassName = [className, dateStatus ? `schedule-row-${dateStatus}` : ''].filter(Boolean).join(' ');
+        const isBodyRow = (node?.children || []).some((child) => child?.tagName === 'td');
+
+        if (isSchedule && isBodyRow && node?.position?.start?.line) {
+          return (
+            <ScheduleSessionRow courseId={session?.course?.id} rowKey={String(node.position.start.line)} className={rowClassName} dateStatus={dateStatus} rowProps={props}>
+              {children}
+            </ScheduleSessionRow>
+          );
+        }
 
         return (
           <tr className={rowClassName || undefined} data-schedule-date-status={dateStatus || undefined} {...props}>

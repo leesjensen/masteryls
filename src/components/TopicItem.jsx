@@ -12,6 +12,8 @@ import { useNavigate } from 'react-router-dom';
 const SCHEDULE_STATUS_STYLES = {
   today: { className: 'border-l-2 border-orange-400 bg-orange-50 pl-1 rounded-sm', title: 'Covered in today’s session' },
   next: { className: 'border-l-2 border-blue-400 bg-blue-50 pl-1 rounded-sm', title: 'Covered in the next session' },
+  // A schedule session the viewer clicked (see utils/scheduleSessionSelection.js).
+  selected: { className: 'border-l-2 border-green-500 bg-green-100 pl-1 rounded-sm', title: 'In the selected schedule session' },
 };
 
 function TopicItem({ course, topic, currentTopic, enrollment, courseOps, dueDateLabel = '', scheduleStatus = '', headings = [] }) {

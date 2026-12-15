@@ -1,6 +1,7 @@
 import React from 'react';
 import InteractionInstruction from './interaction/interactionInstruction';
 import { delimitScheduleTopLinks } from '../../utils/scheduleMarkdown';
+import { clearScheduleSessionSelection } from '../../utils/scheduleSessionSelection';
 
 export default function ScheduleInstruction({ courseOps, learningSession, user, instructionState = 'learning' }) {
   const [files, setFiles] = React.useState([]);
@@ -49,6 +50,8 @@ export default function ScheduleInstruction({ courseOps, learningSession, user, 
     const fileId = event.target.value;
     setSelectedFileId(fileId);
     courseOps.setSelectedScheduleFile(learningSession.topic, fileId);
+    // Row keys are per schedule file, so a highlight from the old file would point at the wrong row.
+    clearScheduleSessionSelection();
   }
 
   return (

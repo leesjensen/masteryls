@@ -21,22 +21,21 @@ function ModuleSection({ courseOps, learningSession, module, moduleIndex, isOpen
   }, [module.title]);
 
   // Surface the schedule's today/next highlight on the module heading too, so a collapsed module
-  // still signals it holds a topic covered now or next. 'today' wins over 'next'.
+  // still signals it holds a topic covered now or next. A clicked schedule session ('selected')
+  // wins, then 'today', then 'next'.
   const moduleStatus = React.useMemo(() => {
+    const rank = { selected: 3, today: 2, next: 1 };
     let status = '';
     for (const topic of module.topics || []) {
       const topicStatus = topicStatusByTopicId[topic.id];
-      if (topicStatus === 'today') {
-        return 'today';
-      }
-      if (topicStatus === 'next') {
-        status = 'next';
+      if ((rank[topicStatus] || 0) > (rank[status] || 0)) {
+        status = topicStatus;
       }
     }
     return status;
   }, [module.topics, topicStatusByTopicId]);
 
-  const moduleTitleAccent = moduleStatus === 'today' ? 'text-orange-500 font-bold' : moduleStatus === 'next' ? 'text-blue-500 font-bold' : 'text-gray-500 font-semibold';
+  const moduleTitleAccent = moduleStatus === 'selected' ? 'text-green-600 font-bold' : moduleStatus === 'today' ? 'text-orange-500 font-bold' : moduleStatus === 'next' ? 'text-blue-500 font-bold' : 'text-gray-500 font-semibold';
 
   useClickOutside(editorRef, () => {
     setShowEditForm(false);

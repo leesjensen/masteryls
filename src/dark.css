@@ -324,6 +324,8 @@ html.dark .markdown-body {
   tr.schedule-row-next[data-schedule-date-status] { background: oklch(55% 0.15 260 / 0.14); }
   tr.schedule-row-next td:first-child { border-left-color: var(--mls-fg-blue); }
   tr.schedule-row-next td:nth-child(2)::after { background: oklch(32% 0.1 260); color: var(--mls-fg-blue); }
+  tr.schedule-row-selected[data-schedule-selected] { background: oklch(55% 0.14 150 / 0.22); color: inherit; }
+  tr.schedule-row-selected td:first-child { border-left-color: var(--mls-fg-green); }
 }
 
 /* --------------------------------------------------------------------------

@@ -15,6 +15,7 @@ import { CalendarDays, UserCheck, Layers, ChartArea, X } from 'lucide-react';
 import { MasteryPieIcon } from './components/MasteryPie.jsx';
 import { deriveProgressSummary } from './utils/progressSummary.js';
 import useOnlineStatus from './hooks/useOnlineStatus.js';
+import useScheduleSessionSelection from './hooks/useScheduleSessionSelection.js';
 
 function repoRelativePathFromRawUrl(rawUrl, rawRoot) {
   if (!rawUrl || !rawRoot || !rawUrl.startsWith(rawRoot)) {
@@ -95,7 +96,7 @@ function Contents({ courseOps, learningSession, editorVisible }) {
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
   const { showAlert, showConfirm } = useAlert();
-  const { openModuleIndexes, toggleModule } = useModuleState(courseOps, learningSession?.course, learningSession?.topic);
+  const { openModuleIndexes, toggleModule, openModules } = useModuleState(courseOps, learningSession?.course, learningSession?.topic);
   const { showProgress, updateProgress, hideProgress } = useProgress();
   const [dueDatesByTopicId, setDueDatesByTopicId] = React.useState({});
   // Maps a topic id to 'today' or 'next' when the schedule covers that topic on the current
@@ -142,6 +143,28 @@ function Contents({ courseOps, learningSession, editorVisible }) {
   // Only surface the headings while they still belong to the current topic; a mismatch (mid-switch)
   // renders nothing rather than the previous topic's list.
   const currentTopicHeadings = topicHeadings.topicId === currentTopic?.id ? topicHeadings.items : [];
+
+  // A schedule session the viewer clicked marks the topics it links to as 'selected' (green),
+  // which takes precedence over the today/next tint.
+  const sessionSelection = useScheduleSessionSelection(learningSession?.course?.id);
+  const displayTopicStatusByTopicId = React.useMemo(() => {
+    if (!sessionSelection?.topicIds?.length) return topicStatusByTopicId;
+    const merged = { ...topicStatusByTopicId };
+    sessionSelection.topicIds.forEach((topicId) => {
+      merged[topicId] = 'selected';
+    });
+    return merged;
+  }, [topicStatusByTopicId, sessionSelection]);
+
+  // Expand the modules holding the selected session's topics so the highlight is visible.
+  React.useEffect(() => {
+    const selectedIds = sessionSelection?.topicIds;
+    const modules = learningSession?.course?.modules;
+    if (!selectedIds?.length || !Array.isArray(modules)) return;
+    const indexes = modules.map((module, index) => ((module.topics || []).some((topic) => selectedIds.includes(topic.id)) ? index : -1)).filter((index) => index !== -1);
+    openModules(indexes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionSelection]);
 
   const scheduleTopic = courseOps.getScheduleTopic(learningSession?.course);
   const offlineReadOnly = Boolean(learningSession?.course?.offlineCached) || !isOnline;
@@ -405,7 +428,7 @@ function Contents({ courseOps, learningSession, editorVisible }) {
   const moduleJsx = (
     <ul className="list-none p-0">
       {moduleMap.map((module, moduleIndex) => (
-        <ModuleSection key={moduleIndex} courseOps={courseOps} learningSession={learningSession} module={module} moduleIndex={moduleIndex} isOpen={openModuleIndexes.includes(moduleIndex)} onToggle={toggleModule} currentTopic={learningSession.topic} editorVisible={editorVisible} dueDatesByTopicId={dueDatesByTopicId} topicStatusByTopicId={topicStatusByTopicId} currentTopicHeadings={currentTopicHeadings} />
+        <ModuleSection key={moduleIndex} courseOps={courseOps} learningSession={learningSession} module={module} moduleIndex={moduleIndex} isOpen={openModuleIndexes.includes(moduleIndex)} onToggle={toggleModule} currentTopic={learningSession.topic} editorVisible={editorVisible} dueDatesByTopicId={dueDatesByTopicId} topicStatusByTopicId={displayTopicStatusByTopicId} currentTopicHeadings={currentTopicHeadings} />
       ))}
     </ul>
   );

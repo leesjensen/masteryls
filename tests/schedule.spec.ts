@@ -356,3 +356,44 @@ test('schedule editor keeps a year being typed instead of rewriting it mid-entry
   await page.getByPlaceholder('Module').first().click();
   await expect(firstDate).toHaveValue('2027-01-08');
 });
+
+test('clicking a schedule session highlights it and its TOC topics in green, and toggles off', async ({ page }) => {
+  const introId = '3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f';
+  const secondId = '4d5e6f7a-8b9c-0d1e-2f3a-4b5c6d7e8f90';
+  const override = scheduleCourseOverride();
+  override.modules = [
+    { title: 'Module 1', topics: [{ id: '2b3c4d5e-6f7a-8b9c-0d1e-2f3a4b5c6d7e', title: 'Home', path: 'README.md' }, { id: introId, title: 'Introduction', path: 'instruction/introduction.md' } as any] },
+    { title: 'Module 2', topics: [{ id: secondId, title: 'Second topic', path: 'instruction/second.md' } as any] },
+  ];
+  await initBasicCourse({ page, courseJsonOverride: override });
+  const { markdownByRepoPath } = installScheduleRoutes(page);
+  markdownByRepoPath.set(
+    'instruction/schedule/schedule.md',
+    `# Winter 2026 Schedule\n\n| Week | Date | Module | Due | Topics Covered | Slides |\n| :--: | ---- | ------ | --- | -------------- | ------ |\n|  1   | Thu Jan 8 | Intro | | [Introduction](../introduction.md) | |\n|  2   | Thu Jan 15 | Next | | [Second topic](../second.md) | |\n`,
+  );
+
+  await navigateToCourse(page);
+  await page.getByText('Schedule').click();
+  await expect(page.getByRole('heading', { name: 'Winter 2026 Schedule' })).toBeVisible();
+
+  const rows = page.locator('.markdown-body tbody tr');
+  const tocItem = (title: string) => page.locator('li', { has: page.getByRole('link', { name: title, exact: true }) }).last(); // innermost li (the topic, not its module)
+
+  // Select session 1 by clicking a non-link cell.
+  await rows.nth(0).getByRole('cell', { name: 'Intro', exact: true }).click();
+  await expect(rows.nth(0)).toHaveAttribute('data-schedule-selected', 'true');
+  await expect(tocItem('Introduction')).toHaveAttribute('title', 'In the selected schedule session');
+
+  // A different session moves the highlight, expanding the collapsed module that holds its topic.
+  await rows.nth(1).getByRole('cell', { name: 'Next', exact: true }).click();
+  await expect(rows.nth(0)).not.toHaveAttribute('data-schedule-selected', 'true');
+  await expect(rows.nth(1)).toHaveAttribute('data-schedule-selected', 'true');
+  await expect(tocItem('Second topic')).toHaveAttribute('title', 'In the selected schedule session');
+  await expect(tocItem('Introduction')).not.toHaveAttribute('title', 'In the selected schedule session');
+
+  // Clicking it again clears it (keyboard works too).
+  await rows.nth(1).focus();
+  await page.keyboard.press('Enter');
+  await expect(rows.nth(1)).not.toHaveAttribute('data-schedule-selected', 'true');
+  await expect(tocItem('Second topic')).not.toHaveAttribute('title', 'In the selected schedule session');
+});
