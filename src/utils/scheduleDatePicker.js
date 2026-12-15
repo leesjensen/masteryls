@@ -49,6 +49,20 @@ export function pickerValueFromTextDate(value) {
   return parsed.toISOString().slice(0, 10);
 }
 
+/**
+ * Whether a native date picker value is ready to save. While the learner types a year, Chrome
+ * reports each keystroke as a full date with a partial year ("0002-…", "0020-…", "0202-…").
+ * Saving those round-tripped them through the display format, which read "2"/"20" back as
+ * 2002/2020 and overwrote the input mid-typing — so typing 2027 ended up as 2007 (a real bug).
+ * Only an empty value (cleared) or a date with a four-digit year from 1000 on is committed.
+ */
+export function isCommittablePickerValue(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return true;
+  const match = raw.match(/^(\d{4})-\d{2}-\d{2}$/);
+  return Boolean(match) && Number(match[1]) >= 1000;
+}
+
 export function textDateFromPickerValue(value) {
   const raw = String(value || '').trim();
   if (!raw) {

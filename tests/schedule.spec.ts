@@ -327,3 +327,32 @@ test('schedule editor starts an empty date picker on the previous date', async (
   await sessionDates.first().click();
   await expect(sessionDates.first()).toHaveValue(firstSessionDate);
 });
+
+test('schedule editor keeps a year being typed instead of rewriting it mid-entry', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: scheduleCourseOverride() });
+  installScheduleRoutes(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Schedule').click();
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.getByPlaceholder('Module').first()).toHaveValue('Intro');
+
+  const firstDate = page.locator('input[type="date"].text-xs').first();
+  // Typing "2027" into the year segment makes Chrome report each keystroke as a full date with a
+  // partial year. Those used to be saved and re-rendered as 2002/2020/…, so the result was 2007.
+  const typeAsChrome = (value: string) =>
+    firstDate.evaluate((el: HTMLInputElement, v: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+
+  await firstDate.focus();
+  for (const partial of ['0002-01-08', '0020-01-08', '0202-01-08']) {
+    await typeAsChrome(partial);
+    await expect(firstDate).toHaveValue(partial);
+  }
+  await typeAsChrome('2027-01-08');
+  await expect(firstDate).toHaveValue('2027-01-08');
+  await page.getByPlaceholder('Module').first().click();
+  await expect(firstDate).toHaveValue('2027-01-08');
+});

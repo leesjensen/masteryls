@@ -8,7 +8,7 @@ import Splitter from '../Splitter.jsx';
 import useSplitPaneState from '../../hooks/useSplitPaneState.jsx';
 import { useAlert } from '../../contexts/AlertContext.jsx';
 import { buildWeeks, delimitScheduleTopLinks, parseScheduleMarkdown, serializeScheduleMarkdown } from '../../utils/scheduleMarkdown';
-import { defaultPickerDate, pickerValueFromTextDate, textDateFromPickerValue } from '../../utils/scheduleDatePicker.js';
+import { defaultPickerDate, isCommittablePickerValue, pickerValueFromTextDate, textDateFromPickerValue } from '../../utils/scheduleDatePicker.js';
 
 const ADD_ITEM_MENU_OPTION = '__add_item_menu__';
 const NEW_MANUAL_ITEM_OPTION = '__new_manual_item__';
@@ -138,6 +138,31 @@ function fillEmptyDate(event, previousDates, apply) {
   }
 }
 
+// A native date picker bound to a schedule display date. It keeps the value being typed locally and
+// saves only complete dates (isCommittablePickerValue), so a half-typed year isn't round-tripped
+// through the display format and written back into the input while the user is still typing.
+function ScheduleDateInput({ textDate, previousDates, onChange, className }) {
+  const committed = pickerValueFromTextDate(textDate);
+  const [draft, setDraft] = React.useState(committed);
+  React.useEffect(() => setDraft(committed), [committed]);
+
+  return (
+    <input
+      type="date"
+      value={draft}
+      onPointerDown={(e) => fillEmptyDate(e, previousDates, onChange)}
+      onChange={(e) => {
+        const value = e.target.value;
+        setDraft(value);
+        if (isCommittablePickerValue(value)) onChange(textDateFromPickerValue(value));
+      }}
+      // Leaving the field with an unfinished year shows the saved date again.
+      onBlur={() => setDraft(committed)}
+      className={className}
+    />
+  );
+}
+
 function SortableTopicItem({ item, field, row, learningSession, getLinkedTopic, editingItemKey, setEditingItemKey, updateItem, removeItem }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
   const style = { transform: CSS.Transform.toString(transform), transition };
@@ -202,7 +227,7 @@ function SortableSessionCard({ row, previousDates, sessionIndex, learningSession
       <div className="grid grid-cols-1 gap-2 items-start sm:grid-cols-[90px_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
         <div className="w-[90px] whitespace-nowrap border border-blue-300 rounded px-2 py-1 text-xs bg-white text-blue-800 font-semibold text-center">Session {sessionIndex + 1}</div>
         <div className="min-w-0 flex items-center gap-2 sm:col-auto">
-          <input type="date" value={pickerValueFromTextDate(row.date)} onPointerDown={(e) => fillEmptyDate(e, previousDates, (date) => updateWeek(row.id, { date }))} onChange={(e) => updateWeek(row.id, { date: textDateFromPickerValue(e.target.value) })} className="min-w-0 w-full sm:w-[150px] border border-gray-300 rounded px-2 py-1 text-xs" />
+          <ScheduleDateInput textDate={row.date} previousDates={previousDates} onChange={(date) => updateWeek(row.id, { date })} className="min-w-0 w-full sm:w-[150px] border border-gray-300 rounded px-2 py-1 text-xs" />
         </div>
         <input className="min-w-0 w-full border border-gray-300 rounded px-2 py-1 text-xs" value={row.module} onChange={(e) => updateWeek(row.id, { module: e.target.value })} placeholder="Module" />
         <div className="flex justify-end items-center gap-2 text-xs whitespace-nowrap sm:justify-end">
@@ -733,7 +758,7 @@ export default function ScheduleEditor({ courseOps, learningSession }) {
                 {model.specialDays.map((day, index) => (
                   <div key={day.id || index} className="grid grid-cols-12 gap-2 items-center">
                     <div className="col-span-3 min-w-0 flex items-center gap-2">
-                      <input type="date" value={pickerValueFromTextDate(day.dateText)} onPointerDown={(e) => fillEmptyDate(e, model.specialDays.slice(0, index).map((d) => d.dateText), (dateText) => updateSpecialDay(index, { dateText }))} onChange={(e) => updateSpecialDay(index, { dateText: textDateFromPickerValue(e.target.value) })} className="w-[150px] border border-gray-300 rounded px-2 py-1 text-sm" />
+                      <ScheduleDateInput textDate={day.dateText} previousDates={model.specialDays.slice(0, index).map((d) => d.dateText)} onChange={(dateText) => updateSpecialDay(index, { dateText })} className="w-[150px] border border-gray-300 rounded px-2 py-1 text-sm" />
                     </div>
                     <input value={day.label || ''} onChange={(e) => updateSpecialDay(index, { label: e.target.value })} placeholder="Label" className="col-span-4 border border-gray-300 rounded px-2 py-1 text-sm" />
                     <input value={day.notes || ''} onChange={(e) => updateSpecialDay(index, { notes: e.target.value })} placeholder="Notes" className="col-span-4 border border-gray-300 rounded px-2 py-1 text-sm" />
