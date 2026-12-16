@@ -246,7 +246,11 @@ The classroom table of contents has a **Terms & Sections** entry for root users 
 
 The **Schedules** panel manages schedule records independently from terms. Create a schedule, copy an existing schedule, edit its title or date range, and assign it to sections. A schedule can be shared by sections in different terms. **View** opens the schedule in the classroom.
 
-The schedule editor edits Markdown content only: weeks and sessions, external links, and special days. Its title and date range are managed in the Schedules panel. When you open an empty date picker for a session or special day, it fills in the previous entry's date (or today, if there is none) so you can pick a nearby date quickly. Session due items can provide due-date labels in the topic list. A section-assigned schedule is locked for learners; older courses without database schedule records can continue to use legacy `course.json` schedule files.
+The schedule editor edits Markdown content only: weeks and sessions, external links, and special days. Its title and date range are managed in the Schedules panel. When you open an empty date picker for a session or special day, it fills in the previous entry's date (or today, if there is none) so you can pick a nearby date quickly.
+
+Drag a session by its grip to move it. A blue line shows where it will land: drop on the top half of a session to place it before that session, or the bottom half to place it after, so you can drop a session at the top or end of any week. The moved session joins that week. Drag a Due, Topics, or Slides item by its small grip to reorder it or move it to the same column of another session (a Due item stays a Due item). Drop it on the left or right half of an item to place it before or after that item, or on an empty part of a column to add it at the end. Click **Commit** to save.
+
+Session due items can provide due-date labels in the topic list. A section-assigned schedule is locked for learners; older courses without database schedule records can continue to use legacy `course.json` schedule files.
 
 ### Attendance
 

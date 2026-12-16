@@ -1,13 +1,12 @@
 import React from 'react';
-import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy, rectSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
+import { DndContext, DragOverlay, closestCenter, pointerWithin, useDraggable, useDroppable } from '@dnd-kit/core';
 import { Check, GripVertical, X } from 'lucide-react';
 import Markdown from '../../components/Markdown';
 import Splitter from '../Splitter.jsx';
 import useSplitPaneState from '../../hooks/useSplitPaneState.jsx';
 import { useAlert } from '../../contexts/AlertContext.jsx';
 import { buildWeeks, delimitScheduleTopLinks, parseScheduleMarkdown, serializeScheduleMarkdown } from '../../utils/scheduleMarkdown';
+import { SCHEDULE_ITEM_FIELDS, dropPosition, fieldDropId, itemDragId, moveScheduleItem, moveSession, sessionDragId } from '../../utils/scheduleDragDrop.js';
 import { defaultPickerDate, isCommittablePickerValue, pickerValueFromTextDate, textDateFromPickerValue } from '../../utils/scheduleDatePicker.js';
 
 const ADD_ITEM_MENU_OPTION = '__add_item_menu__';
@@ -163,17 +162,41 @@ function ScheduleDateInput({ textDate, previousDates, onChange, className }) {
   );
 }
 
-function SortableTopicItem({ item, field, row, learningSession, getLinkedTopic, editingItemKey, setEditingItemKey, updateItem, removeItem }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
-  const style = { transform: CSS.Transform.toString(transform), transition };
+function DropLine({ orientation, position }) {
+  if (!position) return null;
+  if (orientation === 'vertical') {
+    return <span aria-hidden="true" data-testid="schedule-drop-indicator" className={`pointer-events-none absolute top-0 bottom-0 w-0.5 rounded bg-blue-600 ${position === 'before' ? '-left-1' : '-right-1'}`} />;
+  }
+  return <span aria-hidden="true" data-testid="schedule-drop-indicator" className={`pointer-events-none absolute left-0 right-0 h-1 rounded bg-blue-600 ${position === 'before' ? '-top-2' : '-bottom-2'}`} />;
+}
+
+function useDragAndDrop(id, dragData, dropData) {
+  const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({ id, data: dragData });
+  const { setNodeRef: setDropRef } = useDroppable({ id, data: dropData });
+  const setNodeRef = React.useCallback(
+    (node) => {
+      setDragRef(node);
+      setDropRef(node);
+    },
+    [setDragRef, setDropRef]
+  );
+  return { attributes, listeners, setNodeRef, isDragging };
+}
+
+function ScheduleItemChip({ item, field, row, learningSession, getLinkedTopic, editingItemKey, setEditingItemKey, updateItem, removeItem, dropTarget }) {
+  const dragId = itemDragId(row.id, field, item.id);
+  const { attributes, listeners, setNodeRef, isDragging } = useDragAndDrop(dragId, { type: 'item', rowId: row.id, field, itemId: item.id }, { accepts: 'item', rowId: row.id, field, itemId: item.id });
   const linkedTopic = getLinkedTopic(item.href);
   const itemKey = `${field}:${item.id}`;
   const isEditing = editingItemKey === itemKey;
+  const dropLine = <DropLine orientation="vertical" position={dropTarget?.overId === dragId ? dropTarget.position : null} />;
+  const dragHandleTitle = 'Drag to move (between sessions too)';
 
   if (linkedTopic) {
     return (
-      <div ref={setNodeRef} style={style} className={`inline-flex items-center min-w-0 max-w-full border border-blue-300 bg-blue-50 rounded px-2 py-1 gap-1 ${isDragging ? 'invisible' : ''}`}>
-        <button type="button" {...attributes} {...listeners} className="inline-flex items-center justify-center text-blue-300 hover:text-blue-500 cursor-grab shrink-0" title="Drag to reorder" aria-label="Drag to reorder">
+      <div ref={setNodeRef} data-testid="schedule-item" className={`relative inline-flex items-center min-w-0 max-w-full border border-blue-300 bg-blue-50 rounded px-2 py-1 gap-1 ${isDragging ? 'opacity-40' : ''}`}>
+        {dropLine}
+        <button type="button" {...attributes} {...listeners} className="inline-flex items-center justify-center text-blue-300 hover:text-blue-500 cursor-grab shrink-0 touch-none" title={dragHandleTitle} aria-label="Drag to reorder">
           <GripVertical size={10} />
         </button>
         <a href={`/course/${learningSession.course.id}/topic/${linkedTopic.id}`} target="_blank" rel="noopener noreferrer" className="min-w-0 text-xs text-blue-700 hover:underline truncate whitespace-nowrap" title={`${linkedTopic.title} (open topic in new tab)`}>
@@ -188,8 +211,9 @@ function SortableTopicItem({ item, field, row, learningSession, getLinkedTopic, 
 
   return (
     <React.Fragment>
-      <div ref={setNodeRef} style={style} className={`inline-flex items-center min-w-0 max-w-full border border-gray-300 bg-white rounded px-2 py-1 gap-1 ${isDragging ? 'invisible' : ''}`}>
-        <button type="button" {...attributes} {...listeners} className="inline-flex items-center justify-center text-gray-300 hover:text-gray-500 cursor-grab shrink-0" title="Drag to reorder" aria-label="Drag to reorder">
+      <div ref={setNodeRef} data-testid="schedule-item" className={`relative inline-flex items-center min-w-0 max-w-full border border-gray-300 bg-white rounded px-2 py-1 gap-1 ${isDragging ? 'opacity-40' : ''}`}>
+        {dropLine}
+        <button type="button" {...attributes} {...listeners} className="inline-flex items-center justify-center text-gray-300 hover:text-gray-500 cursor-grab shrink-0 touch-none" title={dragHandleTitle} aria-label="Drag to reorder">
           <GripVertical size={10} />
         </button>
         <button type="button" className="min-w-0 text-xs text-gray-700 truncate whitespace-nowrap" onClick={() => setEditingItemKey(isEditing ? '' : itemKey)} title="Edit item">
@@ -212,18 +236,58 @@ function SortableTopicItem({ item, field, row, learningSession, getLinkedTopic, 
   );
 }
 
-function SortableSessionCard({ row, previousDates, sessionIndex, learningSession, selectedFileRepoPath, dueLinkedHrefs, topicsCoveredLinkedHrefs, updateWeek, removeSession, addTopicLink, addItem, updateItem, removeItem, moveItem, getLinkedTopic }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
-  const [editingItemKey, setEditingItemKey] = React.useState('');
-  const [activeDrag, setActiveDrag] = React.useState(null);
+const FIELD_LABELS = { dueItems: 'Due', topicsCovered: 'Topics', slides: 'Slides' };
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+function ScheduleItemField({ row, field, availableTopics, dropTarget, children, addItem, addTopicLink }) {
+  const dropId = fieldDropId(row.id, field);
+  const { setNodeRef } = useDroppable({ id: dropId, data: { accepts: 'item', rowId: row.id, field } });
+  const isAppendTarget = dropTarget?.overId === dropId;
 
   return (
-    <div ref={setNodeRef} style={style} className={`rounded border-l-4 border-l-blue-500 border border-blue-200 bg-blue-50/50 p-2 space-y-2 ${isDragging ? 'opacity-60' : ''}`}>
+    <div ref={setNodeRef} data-testid={`schedule-field-${field}`} data-drop-target={isAppendTarget ? 'append' : undefined} className={`border rounded p-2 min-w-0 ${isAppendTarget ? 'border-blue-500 ring-2 ring-blue-200' : 'border-gray-200'}`}>
+      <div className="text-xs font-semibold text-gray-700 mb-1">{FIELD_LABELS[field]}</div>
+      <div className="flex flex-wrap gap-1">
+        {children}
+        <select
+          className="w-8 h-7 text-sm font-semibold text-blue-700 border border-blue-300 rounded bg-white text-center px-0"
+          defaultValue={ADD_ITEM_MENU_OPTION}
+          onChange={(e) => {
+            const value = e.target.value;
+            if (value === ADD_ITEM_MENU_OPTION) {
+              return;
+            }
+
+            if (value === NEW_MANUAL_ITEM_OPTION) {
+              addItem(row.id, field, { id: `item-${Date.now()}`, text: '', href: '' });
+            } else {
+              addTopicLink(row.id, field, value);
+            }
+            e.currentTarget.value = ADD_ITEM_MENU_OPTION;
+          }}
+          title="Add item"
+        >
+          <option value={ADD_ITEM_MENU_OPTION}>+</option>
+          <option value={NEW_MANUAL_ITEM_OPTION}>Custom item...</option>
+          {availableTopics.length > 0 && <option disabled>──────────</option>}
+          {availableTopics.map((topic) => (
+            <option key={topic.id} value={topic.id}>
+              {topic.title}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+function ScheduleSessionCard({ row, previousDates, sessionIndex, learningSession, selectedFileRepoPath, dueLinkedHrefs, topicsCoveredLinkedHrefs, updateWeek, removeSession, addTopicLink, addItem, updateItem, removeItem, getLinkedTopic, dropTarget }) {
+  const dragId = sessionDragId(row.id);
+  const { attributes, listeners, setNodeRef, isDragging } = useDragAndDrop(dragId, { type: 'session', rowId: row.id }, { accepts: 'session', rowId: row.id });
+  const [editingItemKey, setEditingItemKey] = React.useState('');
+
+  return (
+    <div ref={setNodeRef} data-testid="schedule-session" className={`relative rounded border-l-4 border-l-blue-500 border border-blue-200 bg-blue-50/50 p-2 space-y-2 ${isDragging ? 'opacity-40' : ''}`}>
+      <DropLine orientation="horizontal" position={dropTarget?.overId === dragId ? dropTarget.position : null} />
       <div className="grid grid-cols-1 gap-2 items-start sm:grid-cols-[90px_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
         <div className="w-[90px] whitespace-nowrap border border-blue-300 rounded px-2 py-1 text-xs bg-white text-blue-800 font-semibold text-center">Session {sessionIndex + 1}</div>
         <div className="min-w-0 flex items-center gap-2 sm:col-auto">
@@ -234,14 +298,14 @@ function SortableSessionCard({ row, previousDates, sessionIndex, learningSession
           <button type="button" className="inline-flex items-center justify-center text-blue-700 hover:text-red-600 transition-colors" onClick={() => removeSession(row.id)} title="Remove session" aria-label="Remove session">
             <X size={14} />
           </button>
-          <button type="button" {...attributes} {...listeners} className="inline-flex items-center justify-center rounded border border-gray-300 bg-white p-1 text-gray-500 hover:text-blue-600" title="Drag to reorder session" aria-label="Drag to reorder session">
+          <button type="button" {...attributes} {...listeners} className="inline-flex items-center justify-center rounded border border-gray-300 bg-white p-1 text-gray-500 hover:text-blue-600 cursor-grab touch-none" title="Drag to reorder session" aria-label="Drag to reorder session">
             <GripVertical size={14} />
           </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-        {['dueItems', 'topicsCovered', 'slides'].map((field) => {
+        {SCHEDULE_ITEM_FIELDS.map((field) => {
           const blockedHrefs = field === 'dueItems' ? dueLinkedHrefs : field === 'topicsCovered' ? topicsCoveredLinkedHrefs : null;
           const availableTopics = (learningSession.course.allTopics || []).filter((topic) => {
             const href = buildScheduleTopicHref(topic, learningSession.course.links.gitHub.rawUrl, selectedFileRepoPath, learningSession.course.id);
@@ -252,91 +316,48 @@ function SortableSessionCard({ row, previousDates, sessionIndex, learningSession
           });
 
           return (
-            <div key={field} className="border border-gray-200 rounded p-2 min-w-0">
-              <div className="text-xs font-semibold text-gray-700 mb-1">{field === 'dueItems' ? 'Due' : field === 'topicsCovered' ? 'Topics' : 'Slides'}</div>
-
-              <DndContext
-                collisionDetection={closestCenter}
-                onDragStart={({ active }) => {
-                  const item = row[field].find((i) => i.id === active.id);
-                  if (item) setActiveDrag({ field, item });
-                }}
-                onDragEnd={(event) => {
-                  setActiveDrag(null);
-                  const { active, over } = event;
-                  if (!over || active.id === over.id) return;
-                  const items = row[field];
-                  const oldIdx = items.findIndex((i) => i.id === active.id);
-                  const newIdx = items.findIndex((i) => i.id === over.id);
-                  if (oldIdx !== -1 && newIdx !== -1) moveItem(row.id, field, oldIdx, newIdx);
-                }}
-                onDragCancel={() => setActiveDrag(null)}
-              >
-                <SortableContext items={row[field].map((i) => i.id)} strategy={rectSortingStrategy}>
-                  <div className="flex flex-wrap gap-1">
-                    {row[field].map((item) => (
-                      <SortableTopicItem
-                        key={item.id}
-                        item={item}
-                        field={field}
-                        row={row}
-                        learningSession={learningSession}
-                        getLinkedTopic={getLinkedTopic}
-                        editingItemKey={editingItemKey}
-                        setEditingItemKey={setEditingItemKey}
-                        updateItem={updateItem}
-                        removeItem={removeItem}
-                      />
-                    ))}
-                    <select
-                  className="w-8 h-7 text-sm font-semibold text-blue-700 border border-blue-300 rounded bg-white text-center px-0"
-                  defaultValue={ADD_ITEM_MENU_OPTION}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value === ADD_ITEM_MENU_OPTION) {
-                      return;
-                    }
-
-                    if (value === NEW_MANUAL_ITEM_OPTION) {
-                      addItem(row.id, field, { id: `item-${Date.now()}`, text: '', href: '' });
-                    } else {
-                      addTopicLink(row.id, field, value);
-                    }
-                    e.currentTarget.value = ADD_ITEM_MENU_OPTION;
-                  }}
-                  title="Add item"
-                >
-                  <option value={ADD_ITEM_MENU_OPTION}>+</option>
-                  <option value={NEW_MANUAL_ITEM_OPTION}>Custom item...</option>
-                  {availableTopics.length > 0 && <option disabled>──────────</option>}
-                  {availableTopics.map((topic) => (
-                    <option key={topic.id} value={topic.id}>
-                      {topic.title}
-                    </option>
-                  ))}
-                </select>
-                  </div>
-                </SortableContext>
-                <DragOverlay>
-                  {activeDrag?.field === field && (() => {
-                    const linkedTopic = getLinkedTopic(activeDrag.item.href);
-                    return (
-                      <div className="inline-flex items-center border border-blue-400 bg-blue-100 rounded px-2 py-1 gap-1 shadow-md cursor-grabbing">
-                        <GripVertical size={10} className="text-blue-400 shrink-0" />
-                        <span className="text-xs text-blue-700 whitespace-nowrap">
-                          {linkedTopic?.title || (activeDrag.item.text || '').trim() || 'Custom item'}
-                        </span>
-                      </div>
-                    );
-                  })()}
-                </DragOverlay>
-              </DndContext>
-            </div>
+            <ScheduleItemField key={field} row={row} field={field} availableTopics={availableTopics} dropTarget={dropTarget} addItem={addItem} addTopicLink={addTopicLink}>
+              {row[field].map((item) => (
+                <ScheduleItemChip key={item.id} item={item} field={field} row={row} learningSession={learningSession} getLinkedTopic={getLinkedTopic} editingItemKey={editingItemKey} setEditingItemKey={setEditingItemKey} updateItem={updateItem} removeItem={removeItem} dropTarget={dropTarget} />
+              ))}
+            </ScheduleItemField>
           );
         })}
       </div>
     </div>
   );
+}
+
+// Each drag only targets drops of its own kind (sessions on sessions; items on items or a
+// field box of the same column, so a Due item never lands in Topics or Slides). The target
+// under the pointer wins; a chip beats the field box it sits in.
+function scheduleCollisionDetection(args) {
+  const active = args.active?.data?.current;
+  const type = active?.type;
+  const droppableContainers = args.droppableContainers.filter((container) => {
+    const accepts = container.data?.current;
+    return accepts?.accepts === type && (type !== 'item' || accepts.field === active.field);
+  });
+  const scoped = { ...args, droppableContainers };
+  if (args.pointerCoordinates) {
+    const hits = pointerWithin(scoped);
+    if (type === 'item') {
+      const chips = hits.filter((hit) => String(hit.id).startsWith('item:'));
+      return chips.length ? chips : hits;
+    }
+    if (hits.length) return hits;
+  }
+  if (type === 'item' && args.pointerCoordinates) return [];
+  return closestCenter(scoped);
+}
+
+// The pointer in viewport coordinates — the same space dnd-kit's pointer collision uses for
+// the droppable rects (event.delta is scroll-adjusted, so it can't be added to the start point).
+// Keyboard drags fall back to the centre of the dragged element.
+function dragPointer(event, lastPointer) {
+  if (lastPointer) return lastPointer;
+  const rect = event.active?.rect?.current?.translated;
+  return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
 }
 
 export default function ScheduleEditor({ courseOps, learningSession }) {
@@ -465,14 +486,6 @@ export default function ScheduleEditor({ courseOps, learningSession }) {
     const next = [...model.specialDays];
     next[index] = { ...next[index], ...patch };
     updateModel({ ...model, specialDays: next });
-  }
-
-  function moveItem(rowId, field, oldIndex, newIndex) {
-    const nextWeeks = model.weeks.map((row) => {
-      if (row.id !== rowId) return row;
-      return { ...row, [field]: arrayMove(row[field], oldIndex, newIndex) };
-    });
-    updateModel({ ...model, weeks: nextWeeks });
   }
 
   function addItem(rowId, field, item) {
@@ -647,28 +660,87 @@ export default function ScheduleEditor({ courseOps, learningSession }) {
     return rows.slice(0, Math.max(index, 0)).map((row) => row.date);
   }
 
-  function handleSessionDragEnd(event) {
+  // Where the current drag would land: { overId, position } (position 'before' | 'after' | null to append).
+  const [dropTarget, setDropTarget] = React.useState(null);
+  const [activeDrag, setActiveDrag] = React.useState(null);
+  const lastPointerRef = React.useRef(null);
+
+  React.useEffect(() => {
+    if (!activeDrag) return undefined;
+    const track = (e) => {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener('pointermove', track, true);
+    return () => window.removeEventListener('pointermove', track, true);
+  }, [activeDrag]);
+
+  function dropTargetFor(event) {
     const { active, over } = event;
-    if (!active || !over || active.id === over.id) {
-      return;
-    }
+    if (!active || !over || over.id === active.id) return null;
+    const accepts = over.data?.current?.accepts;
+    if (accepts === 'item' && !over.data.current.itemId) return { overId: over.id, position: null };
+    const position = dropPosition(dragPointer(event, lastPointerRef.current), over.rect, accepts === 'item' ? 'x' : 'y');
+    return { overId: over.id, position };
+  }
 
+  function handleDragMove(event) {
+    const next = dropTargetFor(event);
+    setDropTarget((current) => (current?.overId === next?.overId && current?.position === next?.position ? current : next));
+  }
+
+  function handleDragStart({ active, activatorEvent }) {
+    lastPointerRef.current = typeof activatorEvent?.clientX === 'number' ? { x: activatorEvent.clientX, y: activatorEvent.clientY } : null;
+    setActiveDrag(active.data.current || null);
+    setDropTarget(null);
+  }
+
+  function handleDragCancel() {
+    setActiveDrag(null);
+    setDropTarget(null);
+  }
+
+  function handleDragEnd(event) {
+    const target = dropTargetFor(event);
+    setActiveDrag(null);
+    setDropTarget(null);
+    if (!target) return;
+
+    const from = event.active.data.current;
+    const to = event.over.data.current;
     const rows = model.weeks || [];
-    const oldIndex = rows.findIndex((row) => row.id === active.id);
-    const newIndex = rows.findIndex((row) => row.id === over.id);
-    if (oldIndex < 0 || newIndex < 0) {
+    if (from?.type === 'session' && to?.accepts === 'session') {
+      const moved = moveSession(rows, from.rowId, to.rowId, target.position);
+      if (moved !== rows) updateModel({ ...model, weeks: normalizeWeekGroups(moved) });
       return;
     }
+    if (from?.type === 'item' && to?.accepts === 'item') {
+      const moved = moveScheduleItem(rows, from, { rowId: to.rowId, field: to.field, overItemId: to.itemId, position: target.position });
+      if (moved !== rows) updateModel({ ...model, weeks: moved });
+    }
+  }
 
-    const targetWeek = rows[newIndex].week;
-    const reordered = arrayMove(rows, oldIndex, newIndex).map((row) => {
-      if (row.id !== active.id) {
-        return row;
-      }
-      return { ...row, week: targetWeek };
-    });
-
-    updateModel({ ...model, weeks: normalizeWeekGroups(reordered) });
+  function renderDragOverlay() {
+    if (!activeDrag) return null;
+    const rows = model.weeks || [];
+    const row = rows.find((r) => r.id === activeDrag.rowId);
+    if (!row) return null;
+    if (activeDrag.type === 'session') {
+      return (
+        <div className="inline-flex items-center gap-2 rounded border-l-4 border-l-blue-500 border border-blue-300 bg-blue-50 px-3 py-2 text-xs text-blue-800 shadow-md cursor-grabbing">
+          <GripVertical size={14} className="text-blue-400 shrink-0" />
+          <span className="font-semibold whitespace-nowrap">{[row.date, row.module].filter(Boolean).join(' · ') || 'Session'}</span>
+        </div>
+      );
+    }
+    const item = (row[activeDrag.field] || []).find((entry) => entry.id === activeDrag.itemId);
+    if (!item) return null;
+    const linkedTopic = getLinkedTopic(item.href);
+    return (
+      <div className="inline-flex items-center border border-blue-400 bg-blue-100 rounded px-2 py-1 gap-1 shadow-md cursor-grabbing">
+        <GripVertical size={10} className="text-blue-400 shrink-0" />
+        <span className="text-xs text-blue-700 whitespace-nowrap">{linkedTopic?.title || (item.text || '').trim() || 'Custom item'}</span>
+      </div>
+    );
   }
 
   return (
@@ -720,8 +792,7 @@ export default function ScheduleEditor({ courseOps, learningSession }) {
                   <h2 className="text-sm font-semibold text-gray-700">Weeks</h2>
                 </div>
 
-                <DndContext collisionDetection={closestCenter} onDragEnd={handleSessionDragEnd}>
-                  <SortableContext items={(model.weeks || []).map((row) => row.id)} strategy={verticalListSortingStrategy}>
+                <DndContext collisionDetection={scheduleCollisionDetection} onDragStart={handleDragStart} onDragMove={handleDragMove} onDragOver={handleDragMove} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
                     <div className="space-y-4">
                       {weekGroups.map((group) => (
                         <div key={`week-group-${group.week}`} className="rounded-lg border-2 border-gray-300 bg-gray-50 p-3 space-y-3 shadow-sm">
@@ -736,7 +807,7 @@ export default function ScheduleEditor({ courseOps, learningSession }) {
 
                           <div className="space-y-3">
                             {group.sessions.map((row, sessionIndex) => (
-                              <SortableSessionCard key={row.id} row={row} previousDates={previousSessionDates(row.id)} sessionIndex={sessionIndex} learningSession={learningSession} selectedFileRepoPath={selectedFile?.repoPath || ''} dueLinkedHrefs={dueLinkedHrefs} topicsCoveredLinkedHrefs={topicsCoveredLinkedHrefs} updateWeek={updateWeek} removeSession={removeSession} addTopicLink={addTopicLink} addItem={addItem} updateItem={updateItem} removeItem={removeItem} moveItem={moveItem} getLinkedTopic={getLinkedTopic} />
+                              <ScheduleSessionCard key={row.id} row={row} previousDates={previousSessionDates(row.id)} sessionIndex={sessionIndex} learningSession={learningSession} selectedFileRepoPath={selectedFile?.repoPath || ''} dueLinkedHrefs={dueLinkedHrefs} topicsCoveredLinkedHrefs={topicsCoveredLinkedHrefs} updateWeek={updateWeek} removeSession={removeSession} addTopicLink={addTopicLink} addItem={addItem} updateItem={updateItem} removeItem={removeItem} getLinkedTopic={getLinkedTopic} dropTarget={dropTarget} />
                             ))}
                           </div>
 
@@ -746,7 +817,7 @@ export default function ScheduleEditor({ courseOps, learningSession }) {
                         </div>
                       ))}
                     </div>
-                  </SortableContext>
+                  <DragOverlay dropAnimation={null}>{renderDragOverlay()}</DragOverlay>
                 </DndContext>
                 <button className="text-xs text-blue-700" onClick={addWeek}>
                   + Add week

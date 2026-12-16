@@ -397,3 +397,114 @@ test('clicking a schedule session highlights it and its TOC topics in green, and
   await expect(rows.nth(1)).not.toHaveAttribute('data-schedule-selected', 'true');
   await expect(tocItem('Second topic')).not.toHaveAttribute('title', 'In the selected schedule session');
 });
+
+const DRAG_SCHEDULE_MARKDOWN = `| Week | Date | Module | Due | Topics Covered | Slides |
+| :--: | ---- | ------ | --- | -------------- | ------ |
+| 1 | Mon Jan 5 | Alpha | | Alpha topic<br>Moved topic | |
+|  | Wed Jan 7 | Beta | | Beta topic | |
+| 2 | Mon Jan 12 | Gamma | | Gamma topic | |
+|  | Wed Jan 14 | Delta | | | |
+`;
+
+async function openDragScheduleEditor(page: any) {
+  // Room for every session at once, so the pane never auto-scrolls under the pointer mid-drag.
+  await page.setViewportSize({ width: 1800, height: 1400 });
+  await initBasicCourse({ page, courseJsonOverride: scheduleCourseOverride() });
+  const routes = installScheduleRoutes(page);
+  routes.markdownByRepoPath.set('instruction/schedule/schedule.md', DRAG_SCHEDULE_MARKDOWN);
+  await navigateToCourse(page);
+  await page.getByText('Schedule').click();
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.getByPlaceholder('Module').first()).toHaveValue('Alpha');
+  return routes;
+}
+
+async function dragTo(page: any, handle: any, point: { x: number; y: number }, indicator = page.getByTestId('schedule-drop-indicator')) {
+  const box = await handle.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 2, box.y + box.height / 2 + 2, { steps: 2 });
+  await page.mouse.move(point.x, point.y, { steps: 12 });
+  await expect(indicator).toBeVisible();
+  await page.mouse.up();
+  // dnd-kit swallows a click that lands within ~50ms of a drop; let it settle like a person would.
+  await page.waitForTimeout(150);
+}
+
+function scheduleRows(markdown: string) {
+  return markdown
+    .split('\n')
+    .filter((line) => /^\|\s*\d*\s*\|\s*(Mon|Wed)/.test(line))
+    .map((line) => line.split('|').map((cell) => cell.trim()));
+}
+
+test('schedule editor drops a session before the first session of a later week', async ({ page }) => {
+  const { schedulePuts } = await openDragScheduleEditor(page);
+  const sessions = page.getByTestId('schedule-session');
+  await expect(sessions).toHaveCount(4);
+
+  // Drag Alpha (week 1) onto the top half of Gamma, the first session of week 2.
+  const gammaBox = await sessions.nth(2).boundingBox();
+  await dragTo(page, sessions.nth(0).getByRole('button', { name: 'Drag to reorder session' }), { x: gammaBox!.x + gammaBox!.width / 2, y: gammaBox!.y + 6 });
+
+  await expect(page.getByPlaceholder('Module')).toHaveCount(4);
+  const modules = await page.getByPlaceholder('Module').evaluateAll((inputs: HTMLInputElement[]) => inputs.map((input) => input.value));
+  expect(modules).toEqual(['Beta', 'Alpha', 'Gamma', 'Delta']);
+
+  await page.getByRole('button', { name: 'Commit', exact: true }).click();
+  await expect.poll(() => schedulePuts.length).toBeGreaterThan(0);
+  const rows = scheduleRows(schedulePuts[schedulePuts.length - 1].markdown);
+  // Beta is week 1 alone; Alpha now starts week 2 ahead of Gamma.
+  expect(rows.map((cells) => [cells[1], cells[3].replace(/`/g, "")])).toEqual([
+    ['1', 'Beta'],
+    ['2', 'Alpha'],
+    ['', 'Gamma'],
+    ['', 'Delta'],
+  ]);
+});
+
+test('schedule editor drags a topic from one session to another', async ({ page }) => {
+  const { schedulePuts } = await openDragScheduleEditor(page);
+  const sessions = page.getByTestId('schedule-session');
+  const movedChip = sessions.nth(0).getByTestId('schedule-item').filter({ hasText: 'Moved topic' });
+  await expect(movedChip).toBeVisible();
+
+  // Drop it on the left half of Gamma's topic chip in week 2, so it lands before it.
+  const gammaChip = sessions.nth(2).getByTestId('schedule-item').filter({ hasText: 'Gamma topic' });
+  const gammaBox = await gammaChip.boundingBox();
+  await dragTo(page, movedChip.getByRole('button', { name: 'Drag to reorder' }), { x: gammaBox!.x + 4, y: gammaBox!.y + gammaBox!.height / 2 });
+
+  await expect(sessions.nth(0).getByTestId('schedule-item')).toHaveText(['Alpha topic']);
+  await expect(sessions.nth(2).getByTestId('schedule-item')).toHaveText(['Moved topic', 'Gamma topic']);
+
+  // Dropping on an empty column box appends the item there.
+  const deltaTopics = sessions.nth(3).getByTestId('schedule-field-topicsCovered');
+  const deltaBox = await deltaTopics.boundingBox();
+  await dragTo(page, sessions.nth(1).getByTestId('schedule-item').filter({ hasText: 'Beta topic' }).getByRole('button', { name: 'Drag to reorder' }), { x: deltaBox!.x + deltaBox!.width - 10, y: deltaBox!.y + 8 }, page.locator('[data-drop-target="append"]'));
+  await expect(sessions.nth(3).getByTestId('schedule-item')).toHaveText(['Beta topic']);
+
+  // Items stay in their column: hovering another column offers no drop and leaves it in place.
+  const betaHandle = sessions.nth(3).getByTestId('schedule-item').filter({ hasText: 'Beta topic' }).getByRole('button', { name: 'Drag to reorder' });
+  const handleBox = await betaHandle.boundingBox();
+  const slidesBox = await sessions.nth(0).getByTestId('schedule-field-slides').boundingBox();
+  await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox!.x + 10, handleBox!.y + 10, { steps: 2 });
+  await page.mouse.move(slidesBox!.x + slidesBox!.width / 2, slidesBox!.y + slidesBox!.height / 2, { steps: 12 });
+  await expect(page.locator('[data-drop-target="append"]')).toHaveCount(0);
+  await expect(page.getByTestId('schedule-drop-indicator')).toHaveCount(0);
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  await expect(sessions.nth(0).getByTestId('schedule-field-slides').getByTestId('schedule-item')).toHaveCount(0);
+  await expect(sessions.nth(3).getByTestId('schedule-item')).toHaveText(['Beta topic']);
+
+  await page.getByRole('button', { name: 'Commit', exact: true }).click();
+  await expect.poll(() => schedulePuts.length).toBeGreaterThan(0);
+  const rows = scheduleRows(schedulePuts[schedulePuts.length - 1].markdown);
+  expect(rows.map((cells) => [cells[3].replace(/`/g, ""), cells[5]])).toEqual([
+    ['Alpha', 'Alpha topic'],
+    ['Beta', ''],
+    ["Gamma", "Moved topic</br>Gamma topic"],
+    ['Delta', 'Beta topic'],
+  ]);
+});
