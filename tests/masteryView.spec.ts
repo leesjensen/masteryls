@@ -631,20 +631,47 @@ test('roster enrollment dialog can take course staff out of their section', asyn
   await expect(page.getByRole('dialog', { name: 'Manage enrollment' }).getByLabel('Move to section').locator('option', { hasText: 'No section' })).toHaveCount(0);
 });
 
-test('roster Section filter lists course staff under "Staff"', async ({ page }) => {
+test('MasteryView is scoped to one term (default: the current term) across Roster and Metrics', async ({ page }) => {
   await initBasicCourse({ page });
-  const requests = await mockGradebookOverview(page, { staffIds: [LEARNER_ID] });
+  const requests = await mockGradebookOverview(page);
+  const day = 24 * 60 * 60 * 1000;
+  const iso = (offsetDays: number) => new Date(Date.now() + offsetDays * day).toISOString().slice(0, 10);
+  await page.route(/.*supabase.co\/rest\/v1\/term(\?.+)?/, async (route: any) => {
+    await route.fulfill({ json: [
+      { id: 'term-past', catalogId: COURSE_ID, title: 'Past term', startDate: iso(-200), endDate: iso(-100) },
+      { id: 'term-now', catalogId: COURSE_ID, title: 'Current term', startDate: iso(-30), endDate: iso(30) },
+    ] });
+  });
   await page.route(/.*supabase.co\/rest\/v1\/section(\?.+)?/, async (route: any) => {
-    await route.fulfill({ json: [{ id: 'sec-kyle', catalogId: COURSE_ID, title: 'Section A' }] });
+    await route.fulfill({ json: [
+      { id: 'sec-kyle', catalogId: COURSE_ID, termId: 'term-now', title: 'Now A' },
+      { id: 'sec-now-b', catalogId: COURSE_ID, termId: 'term-now', title: 'Now B' },
+      { id: 'sec-old', catalogId: COURSE_ID, termId: 'term-past', title: 'Old A' },
+    ] });
+  });
+  const metricsCalls: any[] = [];
+  await page.route(/.*supabase.co\/rest\/v1\/rpc\/topic_views_evidence(\?.+)?/, async (route: any) => {
+    metricsCalls.push(route.request().postDataJSON());
+    await route.fulfill({ json: { status: 'available', topics: [], total: 0, totalSeconds: 0, totalInteractionsCompleted: 0, totalVideoViews: 0 } });
   });
 
   await navigateToDashboard(page);
   await page.goto(`/course/${COURSE_ID}/mastery`);
-  await expect(page.getByRole('cell', { name: 'Kyle Robinson', exact: true })).toBeVisible();
 
-  await page.getByRole('combobox', { name: 'Section' }).selectOption({ label: 'Staff' });
-  await expect(page.getByRole('cell', { name: 'Bud', exact: true })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'Kyle Robinson', exact: true })).toHaveCount(0);
-  // Staff usually have no section, so the whole course is requested and filtered client-side.
-  expect(requests.at(-1).sectionId || '').toBe('');
+  const termSelect = page.getByRole('combobox', { name: 'Term' });
+  await expect(termSelect).toHaveValue('term-now');
+  // No "all terms" view.
+  await expect(termSelect.locator('option')).toHaveText(['Past term', 'Current term']);
+  await expect.poll(() => requests.at(-1)?.termId).toBe('term-now');
+  const sectionSelect = page.getByRole('combobox', { name: 'Section' });
+  await expect(sectionSelect.locator('option')).toHaveText(['All sections', 'Now A', 'Now B']);
+
+  await termSelect.selectOption('term-past');
+  await expect.poll(() => requests.at(-1)?.termId).toBe('term-past');
+  await expect(sectionSelect.locator('option')).toHaveText(['All sections', 'Old A']);
+  await expect(page).toHaveURL(/term=term-past/);
+
+  // Metrics follows the same term.
+  await page.getByRole('button', { name: 'Metrics' }).click();
+  await expect.poll(() => metricsCalls.at(-1)?.p_term_id).toBe('term-past');
 });

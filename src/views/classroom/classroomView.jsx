@@ -123,7 +123,10 @@ export default function ClassroomView({ courseOps, user, learningSession, settin
         )}
         {effectiveSidebarVisible === 'split' && <Splitter onMove={sidebarMoved} onResized={sidebarResized} minPosition={150} maxPosition={window.innerWidth - 150} />}
         {effectiveSidebarVisible !== 'end' && (
-          <div id="content" ref={swipeNavigationRef} className="flex flex-1 h-full overflow-auto">
+          // MasteryView's tabs vary in height, so reserve the scrollbar's space there to stop the centered
+          // content shifting sideways when the scrollbar comes and goes. Elsewhere the gutter would show
+          // as a blank strip (short topics, editors that scroll their own panels).
+          <div id="content" ref={swipeNavigationRef} className={`flex flex-1 h-full overflow-auto ${learningSession?.topic?.type === 'mastery' ? '[scrollbar-gutter:stable]' : ''}`}>
             {content}
           </div>
         )}

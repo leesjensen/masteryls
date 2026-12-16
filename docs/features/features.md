@@ -24,7 +24,7 @@ The dashboard shows enrolled courses and progress. When a course has several ope
 
 ![Dashboard](dashboard.png)
 
-MasteryView summarizes course mastery and lets staff review a course roster, filter by section, and inspect individual learners. Its **Metrics** tab charts course engagement (topic views) over a selectable time range, and the Progress view provides a detailed activity history.
+MasteryView summarizes course mastery and lets staff review a course roster for one term at a time (the current term by default), filter by section, and inspect individual learners. The selected term also scopes the **Metrics** and **Pulses** tabs. Its **Metrics** tab charts course engagement (topic views) over a selectable time range, and the Progress view provides a detailed activity history.
 
 ![Mastery view](masteryView.png)
 

@@ -9,7 +9,6 @@ import useSplitPaneState from '../../hooks/useSplitPaneState.jsx';
 import Button from '../../components/ui/Button.jsx';
 import { normalizePulseMarkdown } from '../../utils/pulseMarkdown.js';
 import { resolveLearnerPulseTermId } from '../../utils/pulseTerm.js';
-import { resolveCurrentTermId } from '../../utils/termFilter.js';
 import { buildPulseRosterEvidence, excludeStaffRows } from '../../utils/pulseEvidence.js';
 import { buildPulseMetricsMarker, buildPulseTrendHistory, COURSE_LEARNER_COHORT_MARKER } from '../../utils/pulseTrend.js';
 import { buildMasteryTrendChart, insertMasteryTrendChart } from '../../utils/pulseMasteryChart.js';
@@ -20,7 +19,7 @@ function formatDate(value) {
   return new Date(value).toLocaleDateString();
 }
 
-export default function PulseArchive({ courseOps, course, targetType, targetId, targetName, enrollmentId = null, learnerRow = null, evidence, rosterRows = [], sections = [], canEdit, canGenerate = true, canGenerateFeedback = false, extraControls = null }) {
+export default function PulseArchive({ courseOps, course, termId: rosterTermId = '', targetType, targetId, targetName, enrollmentId = null, learnerRow = null, evidence, rosterRows = [], sections = [], canEdit, canGenerate = true, canGenerateFeedback = false, extraControls = null }) {
   const [terms, setTerms] = React.useState([]);
   const [termId, setTermId] = React.useState('');
   const [pulses, setPulses] = React.useState([]);
@@ -86,15 +85,14 @@ export default function PulseArchive({ courseOps, course, targetType, targetId, 
   }, [service, course.id]);
 
   // Pick the active term: a learner target locks to its enrollment term (or none); course/section
-  // targets default to the current term (or the latest) and keep the chooser.
+  // targets use the roster's selected term (MasteryView's Term dropdown), so there is no chooser here.
   React.useEffect(() => {
     if (targetType === 'learner') {
       setTermId(lockedLearnerTermId && terms.some((term) => term.id === lockedLearnerTermId) ? lockedLearnerTermId : '');
       return;
     }
-    if (!terms.length) return;
-    setTermId((prev) => prev || resolveCurrentTermId(terms));
-  }, [targetType, lockedLearnerTermId, terms]);
+    setTermId(rosterTermId && terms.some((term) => term.id === rosterTermId) ? rosterTermId : '');
+  }, [targetType, lockedLearnerTermId, rosterTermId, terms]);
 
   const load = React.useCallback(async () => {
     if (!termId) return;
@@ -193,11 +191,11 @@ export default function PulseArchive({ courseOps, course, targetType, targetId, 
   const termTitle = terms.find((term) => term.id === termId)?.title || '';
 
   return <div className="flex min-w-0 flex-col gap-3" data-testid="pulse-archive">
-    {/* Course/section targets keep the term chooser + generate control up top; a learner target has
-        no chooser — its term is fixed by the enrollment and shown in the sidebar with its actions. */}
+    {/* Course/section targets show the pulse target + generate control up top (the term comes from the
+        roster's Term dropdown); a learner target's term is fixed by the enrollment and shown in the
+        sidebar with its actions. */}
     {targetType !== 'learner' && <div className="flex flex-wrap items-end gap-3">
       {extraControls}
-      <label className="text-sm">Term<select aria-label="Pulse term" className="ml-2 rounded border border-gray-300 p-1" value={termId} onChange={(e) => { setTermId(e.target.value); setSelected(null); }}><option value="">Select term</option>{terms.map((term) => <option key={term.id} value={term.id}>{term.title}</option>)}</select></label>
       {canGenerate && <Button size="sm" disabled={!termId || busy} onClick={generate}>Take pulse</Button>}
     </div>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

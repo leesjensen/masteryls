@@ -22,6 +22,10 @@ test('topic_views_evidence reads per-type partial indexes and filters learners b
   // Learner/section scope goes through progressEnrollmentTypeIdx, never the unindexed userId.
   assert.match(body, /"enrollmentId" = any\(\$4\)/);
   assert.doesNotMatch(body, /p\."userId" = p_learner_id/);
+  // A term filter resolves to the term's sectioned enrollments (staff without a section never count).
+  assert.match(body, /p_term_id uuid default null/);
+  assert.match(body, /s\."termId" = p_term_id/);
+  assert.match(schema, /grant execute on function public\.topic_views_evidence\(uuid, timestamptz, timestamptz, uuid, uuid, uuid\) to authenticated/);
   // Planned per call for the actual scope, not as a cached generic plan.
   assert.match(body, /execute format\(/i);
   // The partial indexes it depends on still exist.

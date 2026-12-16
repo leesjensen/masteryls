@@ -894,12 +894,18 @@ grant execute on function public.pulse_progress_evidence(uuid, timestamptz, time
 --   * the time range is a plain bound (null → ±infinity) so it is an index range condition;
 --   * the query runs via EXECUTE so it is planned for each call's actual scope, never as a cached
 --     generic plan that has to cover both the course-wide and the single-learner case.
+--
+-- Staff scope: p_section_id (one section) or p_term_id (every section in that term); a section wins
+-- when both are given. Either way only sectioned enrollments count, so staff without a section and
+-- learners from other terms are left out.
+drop function if exists public.topic_views_evidence(uuid, timestamptz, timestamptz, uuid, uuid);
 create or replace function public.topic_views_evidence(
   p_catalog_id uuid,
   p_start_at timestamptz,
   p_end_at timestamptz,
   p_section_id uuid default null,
-  p_learner_id uuid default null
+  p_learner_id uuid default null,
+  p_term_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -927,20 +933,27 @@ begin
     end if;
     p_learner_id := auth.uid();
     p_section_id := null;
+    p_term_id := null;
   elsif p_section_id is not null and not exists (
     select 1 from public.section where id = p_section_id and "catalogId" = p_catalog_id
   ) then
     raise exception 'Section does not belong to this course';
   end if;
+  if p_section_id is not null then
+    p_term_id := null;
+  end if;
 
-  -- A learner or section filter becomes a short list of enrollment ids (a learner has one enrollment
-  -- per course; a section has its roster), so only those learners' rows are read.
-  if p_learner_id is not null or p_section_id is not null then
+  -- A learner, section or term filter becomes a short list of enrollment ids (a learner has one
+  -- enrollment per course; a section or term has its roster), so only those learners' rows are read.
+  if p_learner_id is not null or p_section_id is not null or p_term_id is not null then
     select coalesce(array_agg(e.id), '{}'::uuid[]) into v_enrollment_ids
     from public.enrollment e
     where e."catalogId" = p_catalog_id
       and (p_learner_id is null or e."learnerId" = p_learner_id)
-      and (p_section_id is null or e."sectionId" = p_section_id);
+      and (p_section_id is null or e."sectionId" = p_section_id)
+      and (p_term_id is null or e."sectionId" in (
+        select s.id from public.section s where s."catalogId" = p_catalog_id and s."termId" = p_term_id
+      ));
     v_scope := 'p."enrollmentId" = any($4)';
   else
     v_scope := 'true';
@@ -1008,8 +1021,8 @@ begin
   );
 end;
 $$;
-revoke all on function public.topic_views_evidence(uuid, timestamptz, timestamptz, uuid, uuid) from public, anon;
-grant execute on function public.topic_views_evidence(uuid, timestamptz, timestamptz, uuid, uuid) to authenticated;
+revoke all on function public.topic_views_evidence(uuid, timestamptz, timestamptz, uuid, uuid, uuid) from public, anon;
+grant execute on function public.topic_views_evidence(uuid, timestamptz, timestamptz, uuid, uuid, uuid) to authenticated;
 
 -- Security helper: true when user is course staff (root, or an editor/mentor of the course)
 create or replace function public.auth_is_course_staff(uid uuid, catalog_id uuid)

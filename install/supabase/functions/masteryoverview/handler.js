@@ -116,6 +116,9 @@ export function createMasteryOverviewHandler({ createSupabaseClientFromAuthHeade
     // restricted to enrollments in this section. The legacy startDate/endDate window is still honored
     // for backward compatibility; a request normally sends one or the other.
     const sectionId = String(payload?.sectionId || '').trim() || null;
+    // Staff roster scoping by term: enrollments in any of the term's sections (a sectionId, when
+    // also given, is more specific and wins). Staff and learners with no section are never in a term.
+    const termId = String(payload?.termId || '').trim() || null;
     // Roster-only: when attendance is enabled for the course the client asks for each learner's
     // attended-class count so the table can show it. Skipped otherwise to avoid an extra query.
     const includeAttendance = payload?.includeAttendance === true;
@@ -173,7 +176,7 @@ export function createMasteryOverviewHandler({ createSupabaseClientFromAuthHeade
       // Scope the enrollment read to what the requester may see:
       // - non-staff: only their own enrollment (also serves as the authorization check below);
       // - staff drill-down (learnerId): that one learner, no section/date scope;
-      // - staff roster: enrollments in the requested section (Term/Schedule/Section model), and/or
+      // - staff roster: enrollments in the requested section or term (Term/Schedule/Section model), and/or
       //   the legacy "enrolled between" window, so out-of-scope cohorts are never fetched.
       let query = supabase.from('enrollment').select('id, learnerId, progress, sectionId, settings').eq('catalogId', courseId);
       if (!requesterIsStaff) {
@@ -181,7 +184,19 @@ export function createMasteryOverviewHandler({ createSupabaseClientFromAuthHeade
       } else if (learnerId) {
         query = query.eq('learnerId', learnerId);
       } else {
-        if (sectionId) query = query.eq('sectionId', sectionId);
+        if (sectionId) {
+          query = query.eq('sectionId', sectionId);
+        } else if (termId) {
+          const { data: termSections, error: termSectionsError } = await supabase.from('section').select('id').eq('catalogId', courseId).eq('termId', termId);
+          if (termSectionsError) throw termSectionsError;
+          const termSectionIds = (termSections || []).map((section) => section.id);
+          if (termSectionIds.length === 0) {
+            return new Response(JSON.stringify({ rows: [], totalCount: 0 }), {
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            });
+          }
+          query = query.in('sectionId', termSectionIds);
+        }
         if (startDate) query = query.gte('createdAt', startDate);
         if (endDate) query = query.lte('createdAt', endDate);
       }

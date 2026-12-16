@@ -19,9 +19,10 @@ function buildTopicTitleMap(course) {
 }
 
 // The course-scoped Metrics tab. Shows topic views, active time, and completed interactions over a range.
-// Staff can filter by section and/or a single learner; a learner sees only their own data
-// (the server RPC also enforces that). `scope` is 'staff' | 'learner'.
-export default function MetricsPanel({ courseOps, course, scope = 'staff', learnerId = null }) {
+// Staff see the roster's selected term (`termId`, with that term's `sections`) and can narrow to a
+// section and/or a single learner; a learner sees only their own data (the server RPC also enforces
+// that). `scope` is 'staff' | 'learner'.
+export default function MetricsPanel({ courseOps, course, scope = 'staff', learnerId = null, termId = '', sections: termSections = null }) {
   const isStaff = scope === 'staff';
   const navigate = useNavigate();
   const [preset, setPreset] = React.useState(DEFAULT_METRICS_RANGE_PRESET);
@@ -36,16 +37,16 @@ export default function MetricsPanel({ courseOps, course, scope = 'staff', learn
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
 
-  const sections = Array.isArray(course?.sections) ? course.sections : [];
+  const sections = Array.isArray(termSections) ? termSections : Array.isArray(course?.sections) ? course.sections : [];
   const topicTitles = React.useMemo(() => buildTopicTitleMap(course), [course]);
 
-  // Staff: load the full course roster once for the learner type-ahead (independent of any tab).
+  // Staff: load the term's roster once for the learner type-ahead (independent of any tab).
   React.useEffect(() => {
     if (!isStaff || !course?.id) return undefined;
     let cancelled = false;
     (async () => {
       try {
-        const data = await courseOps.getMasteryOverview({ courseId: course.id });
+        const data = await courseOps.getMasteryOverview({ courseId: course.id, termId });
         if (!cancelled) setRoster(Array.isArray(data?.rows) ? data.rows : []);
       } catch {
         /* the type-ahead is a convenience; ignore roster load failures */
@@ -54,7 +55,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'staff', learn
     return () => {
       cancelled = true;
     };
-  }, [isStaff, course?.id, courseOps]);
+  }, [isStaff, course?.id, courseOps, termId]);
 
   // Resolve the active { startAt, endAt } from the preset (or the custom inputs).
   const range = React.useMemo(() => {
@@ -77,6 +78,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'staff', learn
           startAt: range.startAt,
           endAt: range.endAt,
           sectionId: isStaff ? sectionId || null : null,
+          termId: isStaff ? termId || null : null,
           learnerId: isStaff ? selectedLearner?.learnerId || null : learnerId || null,
         });
         if (!cancelled) setResult({
@@ -98,7 +100,7 @@ export default function MetricsPanel({ courseOps, course, scope = 'staff', learn
     return () => {
       cancelled = true;
     };
-  }, [course?.id, courseOps, preset, range.startAt, range.endAt, isStaff, sectionId, selectedLearner?.learnerId, learnerId]);
+  }, [course?.id, courseOps, preset, range.startAt, range.endAt, isStaff, sectionId, termId, selectedLearner?.learnerId, learnerId]);
 
   // Top N topics by views; active time is shown beside the view count, not as a second scaled bar.
   const chartItems = React.useMemo(

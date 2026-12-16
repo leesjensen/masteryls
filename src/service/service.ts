@@ -1313,13 +1313,14 @@ class Service {
 
   // Aggregated topic views, active time, and unique completed interactions per topic (server-side;
   // no row cap). The RPC restricts a learner to their own rows and admits staff for section/learner filtering.
-  async getTopicViewsEvidence(params: { catalogId: string; startAt?: string | null; endAt?: string | null; sectionId?: string | null; learnerId?: string | null }): Promise<any> {
+  async getTopicViewsEvidence(params: { catalogId: string; startAt?: string | null; endAt?: string | null; sectionId?: string | null; learnerId?: string | null; termId?: string | null }): Promise<any> {
     const { data, error } = await this.supabase.rpc('topic_views_evidence', {
       p_catalog_id: params.catalogId,
       p_start_at: params.startAt || null,
       p_end_at: params.endAt || null,
       p_section_id: params.sectionId || null,
       p_learner_id: params.learnerId || null,
+      p_term_id: params.termId || null,
     });
     if (error) throw new Error(error.message);
     return data || { status: 'available', topics: [], total: 0, totalSeconds: 0, totalInteractionsCompleted: 0, totalVideoViews: 0 };

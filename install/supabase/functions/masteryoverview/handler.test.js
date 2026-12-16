@@ -218,6 +218,48 @@ test('gradebookoverview roster scopes to a section when sectionId is provided', 
   );
 });
 
+test('gradebookoverview roster scopes to a term: only enrollments in that term\'s sections', async () => {
+  const buildHandler = () =>
+    createMasteryOverviewHandler({
+      createSupabaseClientFromAuthHeader: () =>
+        createMockSupabase({
+          user: { id: 'root-user', email: 'root@test.com' },
+          dataMap: {
+            role: [{ id: 'r1', user: 'root-user', right: 'root', object: null }],
+            section: [
+              { id: 'sec-a', catalogId: 'course-1', termId: 'winter' },
+              { id: 'sec-b', catalogId: 'course-1', termId: 'winter' },
+              { id: 'sec-old', catalogId: 'course-1', termId: 'fall' },
+            ],
+            enrollment: [
+              { id: 'e1', learnerId: 'u1', catalogId: 'course-1', sectionId: 'sec-a', progress: {} },
+              { id: 'e2', learnerId: 'u2', catalogId: 'course-1', sectionId: 'sec-b', progress: {} },
+              { id: 'e3', learnerId: 'u3', catalogId: 'course-1', sectionId: 'sec-old', progress: {} },
+              { id: 'e4', learnerId: 'staff-1', catalogId: 'course-1', sectionId: null, progress: {} },
+            ],
+            user: [
+              { id: 'u1', name: 'One', email: 'u1@test.com' },
+              { id: 'u2', name: 'Two', email: 'u2@test.com' },
+              { id: 'u3', name: 'Three', email: 'u3@test.com' },
+              { id: 'staff-1', name: 'Staff', email: 'staff@test.com' },
+            ],
+          },
+        }),
+      getEnv: (key) => ({ SUPABASE_URL: 'x', SUPABASE_SERVICE_ROLE_KEY: 'y' })[key],
+    });
+
+  const winter = await (await buildHandler()(makeRequest({ courseId: 'course-1', termId: 'winter' }))).json();
+  assert.deepEqual(winter.rows.map((row) => row.learnerId).sort(), ['u1', 'u2']);
+
+  // A section inside the term narrows further.
+  const sectionB = await (await buildHandler()(makeRequest({ courseId: 'course-1', termId: 'winter', sectionId: 'sec-b' }))).json();
+  assert.deepEqual(sectionB.rows.map((row) => row.learnerId), ['u2']);
+
+  // A term with no sections returns nobody (never the whole course).
+  const empty = await (await buildHandler()(makeRequest({ courseId: 'course-1', termId: 'spring' }))).json();
+  assert.deepEqual(empty.rows, []);
+});
+
 test('gradebookoverview returns identity plus a trimmed progress blob for the list', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>

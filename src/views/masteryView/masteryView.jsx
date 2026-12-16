@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowUp, ArrowDown, ArrowUpDown, Eye, UserMinus } from 'lucide-react';
 import { deriveProgressSummary } from '../../utils/progressSummary.js';
 import { buildPulseRosterEvidence } from '../../utils/pulseEvidence.js';
+import { resolveCurrentTermId } from '../../utils/termFilter.js';
 import Button from '../../components/ui/Button.jsx';
 import Input from '../../components/ui/Input.jsx';
 import Modal from '../../components/ui/Modal.jsx';
@@ -44,15 +45,13 @@ function compareRows(a, b, key) {
 
 // Manage-enrollment value for taking course staff out of every section (never a real section id).
 const NO_SECTION = '__no-section__';
-// Section-filter value that lists the course's staff (root/editor/mentor). Staff usually have no
-// section, so this loads the whole course and keeps the rows the server marked isStaff.
-const STAFF_FILTER = '__staff__';
 
 export default function MasteryView({ courseOps, startObserveSession = null }) {
   const navigate = useNavigate();
   const { courseId: routeCourseId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedSectionId = searchParams.get('section') || '';
+  const requestedTermId = searchParams.get('term') || '';
   const [selectedCourseId, setSelectedCourseId] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [loading, setLoading] = React.useState(false);
@@ -62,11 +61,14 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
   const [allRows, setAllRows] = React.useState([]);
   const [enrolledCourseIds, setEnrolledCourseIds] = React.useState(new Set());
   const [filterText, setFilterText] = React.useState('');
-  // The section the roster is scoped to ('' = all sections in the course). The server restricts the
-  // roster to enrollments in this section, so changing it refetches. Reset to '' on a course switch.
+  // The course's terms and the one the Roster, Metrics and Pulses tabs are scoped to. It defaults to
+  // the current term; there is no "all terms" view. Only learners in that term's sections are shown,
+  // so staff (who have no section) and past cohorts never load. Courses without terms show everyone.
+  const [terms, setTerms] = React.useState([]);
+  const [selectedTermId, setSelectedTermId] = React.useState('');
+  // The section the roster is scoped to ('' = all sections in the selected term). The server
+  // restricts the roster to this section (or term), so changing either refetches.
   const [selectedSectionId, setSelectedSectionId] = React.useState('');
-  // The section actually requested from the server and used as the pulse target ('' for Staff).
-  const rosterSectionId = selectedSectionId === STAFF_FILTER ? '' : selectedSectionId;
   const [sort, setSort] = React.useState({ key: null, direction: 'asc' });
   const [selectedCourse, setSelectedCourse] = React.useState(null);
   const [masteryTab, setMasteryTab] = React.useState(() => {
@@ -157,13 +159,12 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
     [allRows, selectedCourse],
   );
 
-  // The date window is applied server-side (by enrollment date), so the client only text-filters.
+  // Term/section scope is applied server-side, so the client only text-filters.
   const filteredRows = React.useMemo(() => {
     const query = filterText.trim().toLowerCase();
-    const scoped = selectedSectionId === STAFF_FILTER ? derivedRows.filter((row) => row.isStaff) : derivedRows;
-    if (!query) return scoped;
-    return scoped.filter((row) => String(row.learnerName || '').toLowerCase().includes(query) || String(row.learnerEmail || '').toLowerCase().includes(query));
-  }, [derivedRows, filterText, selectedSectionId]);
+    if (!query) return derivedRows;
+    return derivedRows.filter((row) => String(row.learnerName || '').toLowerCase().includes(query) || String(row.learnerEmail || '').toLowerCase().includes(query));
+  }, [derivedRows, filterText]);
 
   const sortedRows = React.useMemo(() => {
     if (!sort.key) return filteredRows;
@@ -237,20 +238,30 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
       if (!selectedCourseId) {
         if (!cancelled) {
           setSelectedCourse(null);
+          setTerms([]);
+          setSelectedTermId('');
           setSelectedSectionId('');
         }
         return;
       }
 
       try {
-        const course = await courseOpsRef.current.getCourse(selectedCourseId);
+        const [course, courseTerms] = await Promise.all([courseOpsRef.current.getCourse(selectedCourseId), courseOpsRef.current.service.getCourseTerms(selectedCourseId).catch(() => [])]);
         if (cancelled) return;
+        const termList = Array.isArray(courseTerms) ? courseTerms : [];
+        // A ?section= deep link selects that section and its term; else ?term=, else the current term.
+        const requestedSection = course?.sections?.find((section) => section.id === requestedSectionId) || null;
+        const termId = requestedSection?.termId || (termList.some((term) => term.id === requestedTermId) ? requestedTermId : resolveCurrentTermId(termList));
+        setTerms(termList);
+        setSelectedTermId(termId);
+        setSelectedSectionId(requestedSection ? requestedSection.id : '');
         setSelectedCourse(course || null);
-        setSelectedSectionId(course?.sections?.some((section) => section.id === requestedSectionId) ? requestedSectionId : '');
         setPage(1);
       } catch {
         if (!cancelled) {
           setSelectedCourse(null);
+          setTerms([]);
+          setSelectedTermId('');
           setSelectedSectionId('');
         }
       }
@@ -261,7 +272,9 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
     return () => {
       cancelled = true;
     };
-  }, [requestedSectionId, selectedCourseId]);
+    // Read the deep-link params only when the course changes, not on every URL update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCourseId]);
 
   // Fetch the roster, scoped to the selected section ('' = all sections). Refetches when the section
   // changes; sorting, text filtering and pagination all happen client-side against the returned set.
@@ -280,7 +293,7 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
       setLoading(true);
       setError(null);
       try {
-        const result = await courseOpsRef.current.getMasteryOverview({ courseId: selectedCourseId, sectionId: rosterSectionId, includeAttendance: courseOpsRef.current.courseHasAttendance(selectedCourse) });
+        const result = await courseOpsRef.current.getMasteryOverview({ courseId: selectedCourseId, sectionId: selectedSectionId, termId: selectedTermId, includeAttendance: courseOpsRef.current.courseHasAttendance(selectedCourse) });
         if (!cancelled) {
           setAllRows(Array.isArray(result?.rows) ? result.rows : []);
         }
@@ -301,7 +314,7 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
     return () => {
       cancelled = true;
     };
-  }, [hasCourseAccess, selectedCourseId, selectedCourse, rosterSectionId]);
+  }, [hasCourseAccess, selectedCourseId, selectedCourse, selectedSectionId, selectedTermId]);
 
   function toggleSort(key) {
     setSort((prev) => (prev.key === key ? { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' } : { key, direction: 'asc' }));
@@ -385,7 +398,8 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
       await courseOpsRef.current.setEnrollmentSection(enrollmentActionRow.enrollmentId, targetSectionId);
       setAllRows((prev) => prev.flatMap((row) => {
         if (row.enrollmentId !== enrollmentActionRow.enrollmentId) return [row];
-        if (rosterSectionId && rosterSectionId !== targetSectionId) return [];
+        // Drop the row once it falls outside the roster's scope (another section, or no section in a term).
+        if ((selectedSectionId && selectedSectionId !== targetSectionId) || (selectedTermId && !targetSectionId)) return [];
         return [{ ...row, sectionId: targetSectionId }];
       }));
       setEnrollmentActionBusy(false);
@@ -396,9 +410,39 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
     }
   }
 
-  // Pick a section from the dropdown to scope the roster ('' = all sections).
+  // Mirror a filter choice into the URL so it survives a refresh and can be shared.
+  function setUrlParam(key, value) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  // Pick a section from the dropdown to scope the roster ('' = all sections in the term).
   function onSectionSelect(sectionId) {
     setSelectedSectionId(sectionId);
+    setUrlParam('section', sectionId);
+    setPage(1);
+  }
+
+  // Switching term clears the section, since sections belong to one term.
+  function onTermSelect(termId) {
+    setSelectedTermId(termId);
+    setSelectedSectionId('');
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('term', termId);
+        next.delete('section');
+        return next;
+      },
+      { replace: true },
+    );
     setPage(1);
   }
 
@@ -414,7 +458,10 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
   const showAttendance = courseOps.courseHasAttendance(selectedCourse);
   const colSpan = (hasActions ? 9 : 8) + (showAttendance ? 1 : 0);
   const isFiltering = filterText.trim().length > 0;
-  const courseSections = Array.isArray(selectedCourse?.sections) ? selectedCourse.sections : [];
+  const allCourseSections = Array.isArray(selectedCourse?.sections) ? selectedCourse.sections : [];
+  // The sections offered as filters and pulse targets: the selected term's (all of them when the
+  // course has no terms).
+  const courseSections = selectedTermId ? allCourseSections.filter((section) => section.termId === selectedTermId) : allCourseSections;
   // Also show the loading row while the selected course is still resolving.
   const showLoading = loading || (Boolean(selectedCourseId) && hasCourseAccess && (!selectedCourse || selectedCourse.id !== selectedCourseId));
 
@@ -435,10 +482,24 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
   return (
     <>
     <div className="w-full min-w-0 max-w-7xl mx-auto self-start p-4 flex flex-col gap-4">
+      {canViewLearnerFilters && terms.length > 0 && (
+        <div className="flex items-center gap-1">
+          <label htmlFor="masteryview-term" className="text-sm font-medium text-gray-700">
+            Term
+          </label>
+          <select id="masteryview-term" value={selectedTermId} onChange={(e) => onTermSelect(e.target.value)} className="px-2 py-1 border border-gray-300 rounded-md text-sm shadow-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" aria-label="Term">
+            {terms.map((term) => (
+              <option key={term.id} value={term.id}>
+                {term.title || 'Untitled term'}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <Tabs variant="scroll" active={masteryTab} onChange={changeMasteryTab} tabs={[{ id: 'roster', label: 'Roster' }, { id: 'metrics', label: 'Metrics' }, { id: 'pulses', label: 'Pulses' }]} />
-      {masteryTab === 'metrics' && selectedCourse && <MetricsPanel courseOps={courseOps} course={selectedCourse} scope="staff" />}
+      {masteryTab === 'metrics' && selectedCourse && <MetricsPanel key={selectedTermId || 'course'} courseOps={courseOps} course={selectedCourse} scope="staff" termId={selectedTermId} sections={courseSections} />}
       {masteryTab === 'pulses' && selectedCourse && canViewPulses && <>
-        <PulseArchive key={`${selectedCourseId}-${rosterSectionId || 'course'}`} courseOps={courseOps} course={selectedCourse} targetType={rosterSectionId ? 'section' : 'course'} targetId={rosterSectionId || selectedCourseId} targetName={rosterSectionId ? courseSections.find((section) => section.id === rosterSectionId)?.title : selectedCourse.title} canEdit={canManagePulses} canGenerate={canManagePulses} extraControls={<label className="text-sm">Pulse target<select className="ml-2 rounded border p-1" value={rosterSectionId || 'course'} onChange={(e) => onSectionSelect(e.target.value === 'course' ? '' : e.target.value)}><option value="course">Course</option>{courseSections.map((section) => <option key={section.id} value={section.id}>Section: {section.title}</option>)}</select></label>} evidence={buildPulseRosterEvidence(derivedRows, { sections: rosterSectionId ? courseSections.filter((section) => section.id === rosterSectionId) : courseSections, schedules: selectedCourse.schedules || [] })} rosterRows={derivedRows} sections={courseSections} />
+        <PulseArchive key={`${selectedCourseId}-${selectedTermId}-${selectedSectionId || 'course'}`} courseOps={courseOps} course={selectedCourse} termId={selectedTermId} targetType={selectedSectionId ? 'section' : 'course'} targetId={selectedSectionId || selectedCourseId} targetName={selectedSectionId ? courseSections.find((section) => section.id === selectedSectionId)?.title : selectedCourse.title} canEdit={canManagePulses} canGenerate={canManagePulses} extraControls={<label className="text-sm">Pulse target<select className="ml-2 rounded border p-1" value={selectedSectionId || 'course'} onChange={(e) => onSectionSelect(e.target.value === 'course' ? '' : e.target.value)}><option value="course">Course</option>{courseSections.map((section) => <option key={section.id} value={section.id}>Section: {section.title}</option>)}</select></label>} evidence={buildPulseRosterEvidence(derivedRows, { sections: selectedSectionId ? courseSections.filter((section) => section.id === selectedSectionId) : courseSections, schedules: selectedCourse.schedules || [] })} rosterRows={derivedRows} sections={courseSections} />
       </>}
       {masteryTab === 'roster' && <>
       <div className={`grid grid-cols-1 ${canViewLearnerFilters ? 'md:grid-cols-2' : 'md:grid-cols-1'} gap-3`}>
@@ -481,7 +542,6 @@ export default function MasteryView({ courseOps, startObserveSession = null }) {
                   {section.title || 'Section'}
                 </option>
               ))}
-              <option value={STAFF_FILTER}>Staff</option>
             </select>
           </div>
         </div>

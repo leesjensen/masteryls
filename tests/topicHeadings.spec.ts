@@ -9,7 +9,7 @@ test('TOC shows the current topic level-2 headings and jumps to a section', asyn
   await navigateToCourse(page);
   await page.getByText('topic 1').click();
 
-  const toc = page.locator('#content');
+  const toc = page.locator('#toc');
 
   // The current topic's headings appear as in-topic anchor links in the TOC.
   const listsLink = toc.getByRole('link', { name: 'Lists', exact: true });

@@ -2378,8 +2378,8 @@ ${topicDescription || 'overview content placeholder'}`;
   }
 
   // Aggregated topic-view counts for the Metrics tab (server-side RPC; no row cap).
-  async function getTopicViewsEvidence({ catalogId, startAt = null, endAt = null, sectionId = null, learnerId = null }) {
-    return service.getTopicViewsEvidence({ catalogId, startAt, endAt, sectionId, learnerId });
+  async function getTopicViewsEvidence({ catalogId, startAt = null, endAt = null, sectionId = null, learnerId = null, termId = null }) {
+    return service.getTopicViewsEvidence({ catalogId, startAt, endAt, sectionId, learnerId, termId });
   }
 
   async function repairCourseProgressCache(courseId) {
@@ -2445,11 +2445,12 @@ ${topicDescription || 'overview content placeholder'}`;
   // trimmed progress blob (the client derives metrics and sorts/filters/paginates locally),
   // optionally restricted to enrollments created within [startDate, endDate]. With learnerId:
   // that one learner's full progress blob (the drill-down needs the detail; date range ignored).
-  async function getMasteryOverview({ courseId, learnerId = '', sectionId = '', startDate = '', endDate = '', includeAttendance = false }) {
+  async function getMasteryOverview({ courseId, learnerId = '', sectionId = '', termId = '', startDate = '', endDate = '', includeAttendance = false }) {
     return service.makeMasteryOverviewRequest({
       courseId,
       ...(learnerId ? { learnerId } : {}),
       ...(sectionId ? { sectionId } : {}),
+      ...(termId ? { termId } : {}),
       ...(startDate ? { startDate } : {}),
       ...(endDate ? { endDate } : {}),
       ...(includeAttendance ? { includeAttendance: true } : {}),
