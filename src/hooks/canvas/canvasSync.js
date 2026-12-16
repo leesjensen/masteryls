@@ -327,6 +327,17 @@ export function createCanvasSync({ service, renderTopicHtml }) {
   async function cleanCanvasCourse({ canvasCourseId, catalogId, setUpdateMessage }) {
     const pages = await listAllCanvasItems(`/courses/${canvasCourseId}/pages`, catalogId);
     for (const page of pages) {
+      // Canvas refuses to delete the course front page (the "Home" page): unset the flag first. When
+      // the course home is "Pages Front Page" Canvas refuses that too, so keep the page and go on.
+      if (page.front_page) {
+        setUpdateMessage(`Unsetting Canvas front page '${page.title}'`);
+        try {
+          await service.makeCanvasApiRequest(`/courses/${canvasCourseId}/pages/${page.page_id}`, 'PUT', { wiki_page: { front_page: false } }, catalogId);
+        } catch {
+          setUpdateMessage(`Keeping Canvas front page '${page.title}' (it is the course home page)`);
+          continue;
+        }
+      }
       setUpdateMessage(`Deleting Canvas page '${page.title}'`);
       await service.makeCanvasApiRequest(`/courses/${canvasCourseId}/pages/${page.page_id}`, 'DELETE', undefined, catalogId);
     }

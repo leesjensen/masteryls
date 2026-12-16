@@ -88,3 +88,39 @@ test('repair keeps live course assignment refs and adopts re-created ones by nam
   assert.equal(course.externalRefs.canvasMasteryAssignmentId, 5);
   assert.deepEqual(course.externalRefs.attendance, { canvasAssignmentId: 90, pointsPerSession: 2, pointsPossible: 50 });
 });
+
+function cleanupService({ refuseFrontPageUnset = false } = {}) {
+  const calls = [];
+  const service = {
+    async makeCanvasApiRequest(endpoint, method, body) {
+      calls.push({ endpoint, method, body });
+      if (method === 'PUT' && refuseFrontPageUnset) {
+        throw new Error('The front page cannot be unset');
+      }
+      if (method === 'GET' && endpoint.startsWith('/courses/12/pages?page=1')) {
+        return [
+          { page_id: 1, title: 'Home', front_page: true },
+          { page_id: 2, title: 'Home', front_page: false },
+          { page_id: 3, title: 'Syllabus' },
+        ];
+      }
+      return method === 'GET' ? [] : {};
+    },
+  };
+  return { calls, sync: createCanvasSync({ service, renderTopicHtml: async () => '' }) };
+}
+
+test('cleanCanvasCourse unsets the Canvas front page, then deletes it with the other pages', async () => {
+  const { calls, sync } = cleanupService();
+  await sync.cleanCanvasCourse({ canvasCourseId: '12', catalogId: 'catalog-1', setUpdateMessage: () => {} });
+  const writes = calls.filter((call) => call.method !== 'GET').map((call) => `${call.method} ${call.endpoint}`);
+  assert.deepEqual(writes, ['PUT /courses/12/pages/1', 'DELETE /courses/12/pages/1', 'DELETE /courses/12/pages/2', 'DELETE /courses/12/pages/3']);
+  assert.deepEqual(calls.find((call) => call.method === 'PUT').body, { wiki_page: { front_page: false } });
+});
+
+test('cleanCanvasCourse keeps the front page when Canvas refuses to unset it and still cleans the rest', async () => {
+  const { calls, sync } = cleanupService({ refuseFrontPageUnset: true });
+  await sync.cleanCanvasCourse({ canvasCourseId: '12', catalogId: 'catalog-1', setUpdateMessage: () => {} });
+  const deletes = calls.filter((call) => call.method === 'DELETE').map((call) => call.endpoint);
+  assert.deepEqual(deletes, ['/courses/12/pages/2', '/courses/12/pages/3']);
+});
