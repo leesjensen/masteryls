@@ -38,10 +38,10 @@ export default function CourseLinkForm({ courseOps, onClose }) {
   async function selectCourse(courseId) {
     const course = await courseOps.getCourse(courseId);
     setCourse(course);
-    const scheduleFiles = Array.isArray(course?.schedule?.files) ? course.schedule.files : [];
+    const scheduleFiles = courseOps.getCanvasScheduleChoices(course);
     const persistedScheduleId = course?.externalRefs?.canvasScheduleFileId;
-    const persistedSchedule = persistedScheduleId ? scheduleFiles.find((file) => file.id === persistedScheduleId) : null;
-    const defaultSchedule = scheduleFiles.find((file) => file.default) || scheduleFiles[0];
+    const persistedSchedule = scheduleFiles.find((file) => file.id === persistedScheduleId);
+    const defaultSchedule = scheduleFiles[0];
     setSelectedScheduleFileId((persistedSchedule || defaultSchedule)?.id || '');
     if (course.externalRefs?.canvasCourseId) {
       setCanvasCourseId(course.externalRefs.canvasCourseId);
@@ -153,7 +153,7 @@ export default function CourseLinkForm({ courseOps, onClose }) {
     window.open(`/course/${course.id}/schedule`, '_blank');
   }
 
-  const scheduleFiles = Array.isArray(course?.schedule?.files) ? course.schedule.files : [];
+  const scheduleFiles = course ? courseOps.getCanvasScheduleChoices(course) : [];
   const selectedSchedule = scheduleFiles.find((file) => file.id === selectedScheduleFileId) || scheduleFiles[0];
   const selectedScheduleTitle = selectedSchedule?.title || selectedSchedule?.path || 'No schedule selected';
   const modules = Array.isArray(course?.modules) ? course.modules : [];

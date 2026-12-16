@@ -7,6 +7,21 @@ async function openCourseLinking(page: any) {
   await expect(page.getByRole('heading', { name: 'Link a Course' })).toBeVisible();
 }
 
+// Course schedules are DB rows (Terms & Sections); their markdown lives in GitHub at contentPath.
+async function mockScheduleRows(page: any, rows: Array<{ id: string; title: string; file: string }>) {
+  await page.route(/.*supabase.co\/rest\/v1\/schedule(\?.+)?/, async (route: any) => {
+    await route.fulfill({
+      json: rows.map((row, index) => ({
+        id: row.id,
+        catalogId: '14602d77-0ff3-4267-b25e-4a7c3c47848b',
+        title: row.title,
+        contentPath: `https://raw.githubusercontent.com/ghAccount/ghRepo/main/schedule/${row.file}`,
+        createdAt: `2026-0${index + 1}-01T00:00:00Z`,
+      })),
+    });
+  });
+}
+
 async function mockLinkRequests(page: any) {
   let nextModuleId = 1000;
   let nextPageId = 5000;
@@ -133,6 +148,7 @@ async function mockLinkRequests(page: any) {
 
 test('course link form renders and validates required fields', async ({ page }) => {
   await initBasicCourse({ page });
+  await mockScheduleRows(page, [{ id: 'row-schedule', title: 'Schedule', file: 'schedule.md' }]);
 
   await navigateToDashboard(page);
   await openCourseLinking(page);
@@ -177,31 +193,23 @@ test('course link performs successful link flow', async ({ page }) => {
   await expect(page.locator('#root')).toContainText('Rocket Science linked successfully');
 });
 
-test('course link preselects saved schedule from course external refs', async ({ page }) => {
-  await initBasicCourse({
-    page,
-    courseJsonOverride: {
-      externalRefs: {
-        canvasCourseId: '12345',
-        canvasScheduleFileId: 'alt-schedule',
-      },
-      schedule: {
-        id: 'a7db85a9-da40-4623-bce2-b99162b416f9',
-        files: [
-          { id: 'default', title: 'Default Schedule', path: 'schedule/schedule.md', default: true, state: 'published' },
-          { id: 'alt-schedule', title: 'Alt Schedule', path: 'schedule/alt-schedule.md', default: false, state: 'published' },
-        ],
-      },
-    },
-  });
+test('course link offers every database schedule and preselects the saved one', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: { externalRefs: { canvasCourseId: '12345', canvasScheduleFileId: 'row-fall-2026' } } });
+  await mockScheduleRows(page, [
+    { id: 'row-winter-2026', title: 'Winter 2026', file: 'winter-2026.md' },
+    { id: 'row-fall-2026', title: 'Fall 2026', file: 'fall-2026.md' },
+    { id: 'row-winter-2027', title: 'Winter 2027', file: 'winter-2027.md' },
+  ]);
 
   await navigateToDashboard(page);
   await openCourseLinking(page);
 
   await page.getByLabel('Course', { exact: true }).selectOption('14602d77-0ff3-4267-b25e-4a7c3c47848b');
-  await page.waitForTimeout(300);
-  await expect(page.getByLabel('Canvas course ID', { exact: true })).toHaveValue('12345');
-  await expect(page.getByLabel('Schedule for due dates', { exact: true })).toHaveValue('alt-schedule');
+  const scheduleSelect = page.getByLabel('Schedule for due dates', { exact: true });
+  await expect(scheduleSelect).toHaveValue('row-fall-2026');
+  await expect(scheduleSelect.locator('option')).toHaveText(['Winter 2026', 'Fall 2026', 'Winter 2027']);
+  await scheduleSelect.selectOption('row-winter-2027');
+  await expect(scheduleSelect).toHaveValue('row-winter-2027');
 });
 
 test('course link maps topic types to page, quiz, and assignment endpoints', async ({ page }) => {
@@ -342,6 +350,7 @@ test('course link applies schedule due dates to exam quizzes and project assignm
     },
   });
   const requestLog = await mockLinkRequests(page);
+  await mockScheduleRows(page, [{ id: 'row-spring-2027', title: 'Spring 2027', file: 'schedule.md' }]);
 
   await navigateToDashboard(page);
   await openCourseLinking(page);

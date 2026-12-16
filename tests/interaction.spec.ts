@@ -912,6 +912,12 @@ Submit your project URL.
       ],
     },
   });
+  // The Canvas due-date schedule is a DB schedule row (externalRefs.canvasScheduleFileId = its id).
+  await page.route(/.*supabase.co\/rest\/v1\/schedule(\?.+)?/, async (route: any) => {
+    await route.fulfill({
+      json: [{ id: 'default', catalogId: '14602d77-0ff3-4267-b25e-4a7c3c47848b', title: 'Schedule', contentPath: 'https://raw.githubusercontent.com/ghAccount/ghRepo/main/schedule/schedule.md', createdAt: '2026-01-01T00:00:00Z' }],
+    });
+  });
   await page.context().route('https://raw.githubusercontent.com/**/schedule/schedule.md', async (route: any) => {
     await route.fulfill({
       body: `# Schedule

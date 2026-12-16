@@ -3099,19 +3099,24 @@ ${topicDescription || 'overview content placeholder'}`;
     return null;
   }
 
-  async function getScheduleDueDatesByTopicId(course, selectedScheduleFileId = null) {
-    const scheduleFiles = Array.isArray(course?.schedule?.files) ? course.schedule.files.filter((file) => file && file.path) : [];
-    if (!scheduleFiles.length) {
-      return {};
-    }
+  // Every schedule a Canvas link can read due dates from: the course's DB schedule rows (oldest
+  // first = default). Never section-locked - this is a course-level choice.
+  function getCanvasScheduleChoices(course) {
+    return _courseScheduleRows(course).map((row) => ({ id: row.id, title: row.title || 'Schedule', path: row.contentPath }));
+  }
 
-    const selected = scheduleFiles.find((file) => file.id === selectedScheduleFileId) || scheduleFiles.find((file) => file.default) || scheduleFiles[0];
+  function _selectCanvasSchedule(course, selectedScheduleFileId) {
+    const choices = getCanvasScheduleChoices(course);
+    return choices.find((file) => file.id === selectedScheduleFileId) || choices[0] || null;
+  }
+
+  async function getScheduleDueDatesByTopicId(course, selectedScheduleFileId = null) {
+    const selected = _selectCanvasSchedule(course, selectedScheduleFileId);
     if (!selected?.path) {
       return {};
     }
 
-    const fetchUrl = selected.commit ? selected.path.replace(/(\/main\/)/, `/${selected.commit}/`) : selected.path;
-    const markdown = await fetch(fetchUrl, { cache: 'no-store' }).then((res) => res.text());
+    const markdown = await fetch(selected.path, { cache: 'no-store' }).then((res) => res.text());
     const model = parseScheduleMarkdown(markdown || '');
     const rawRoot = course.links?.gitHub?.rawUrl;
     const selectedRepoPath = repoRelativePathFromRawUrl(selected.path, rawRoot);
@@ -3193,8 +3198,7 @@ ${topicDescription || 'overview content placeholder'}`;
     await verifyCanvasAccess(course);
 
     const updatedCourse = Course.copy(course);
-    const scheduleFiles = Array.isArray(updatedCourse?.schedule?.files) ? updatedCourse.schedule.files.filter((file) => file && file.path) : [];
-    const selectedSchedule = scheduleFiles.find((file) => file.id === selectedScheduleFileId) || scheduleFiles.find((file) => file.default) || scheduleFiles[0] || null;
+    const selectedSchedule = _selectCanvasSchedule(updatedCourse, selectedScheduleFileId);
     updatedCourse.externalRefs = {
       ...updatedCourse.externalRefs,
       canvasCourseId,
@@ -3406,6 +3410,7 @@ ${topicDescription || 'overview content placeholder'}`;
     getAdjacentTopic,
     getScheduleTopic,
     getScheduleFiles,
+    getCanvasScheduleChoices,
     getSelectedScheduleFile,
     setSelectedScheduleFile,
     createSchedule,
