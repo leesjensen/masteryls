@@ -9,6 +9,10 @@ const ASSIGNMENT_TOPIC_TYPES = ['project', 'dra', 'interview'];
 // the Canvas assignment description.
 const MASTERYLS_ONLY_TOPIC_TYPES = ['dra', 'interview'];
 
+// Names of the course-level Canvas assignments MasteryLS creates; repair matches them by name.
+export const MASTERY_ASSIGNMENT_NAME = 'Reading interactions';
+export const ATTENDANCE_ASSIGNMENT_NAME = 'Attendance';
+
 function topicCanvasTarget(topic) {
   if (topic?.type === 'exam') {
     return 'quiz';
@@ -240,7 +244,7 @@ export function createCanvasSync({ service, renderTopicHtml }) {
   async function createMasteryAssignment({ canvasCourseId, catalogId }) {
     const body = {
       assignment: {
-        name: 'Reading interactions',
+        name: MASTERY_ASSIGNMENT_NAME,
         description: '<p>Automatically updated from your MasteryLS reading-interaction progress. Reaching 80% mastery earns full marks; going beyond earns extra credit.</p>',
         points_possible: 80,
         grading_type: 'points',
@@ -259,7 +263,7 @@ export function createCanvasSync({ service, renderTopicHtml }) {
   async function createAttendanceAssignment({ canvasCourseId, catalogId, pointsPerSession, pointsPossible }) {
     const body = {
       assignment: {
-        name: 'Attendance',
+        name: ATTENDANCE_ASSIGNMENT_NAME,
         description: `<p>Automatically updated when you check in to class with MasteryLS. Each class attended earns ${pointsPerSession} points, up to ${pointsPossible} points.</p>`,
         points_possible: pointsPossible,
         grading_type: 'points',
@@ -376,6 +380,41 @@ export function createCanvasSync({ service, renderTopicHtml }) {
         topic.externalRefs = { ...topic.externalRefs, canvasAssignmentId: assignment.id };
       }
     }
+
+    setUpdateMessage('Updating course assignment references');
+    reconcileCourseAssignmentRefs(updatedCourse, assignments);
+  }
+
+  // Course-level assignments (Reading interactions, Attendance) are tracked on course.externalRefs.
+  // Drop them when the Canvas content was wiped so the link form offers to create them again.
+  function clearCourseAssignmentRefs(updatedCourse) {
+    if (!updatedCourse.externalRefs) return;
+    const { canvasMasteryAssignmentId, attendance, ...remainingRefs } = updatedCourse.externalRefs;
+    updatedCourse.externalRefs = remainingRefs;
+  }
+
+  // Point the course-level assignment refs at what Canvas actually has: keep a stored id that still
+  // exists, else adopt an assignment with the expected name, else drop the ref.
+  function reconcileCourseAssignmentRefs(updatedCourse, assignments) {
+    const refs = { ...(updatedCourse.externalRefs || {}) };
+    const findAssignment = (storedId, name) => assignments.find((a) => storedId && String(a.id) === String(storedId)) || assignments.find((a) => a.name === name) || null;
+
+    const mastery = findAssignment(refs.canvasMasteryAssignmentId, MASTERY_ASSIGNMENT_NAME);
+    if (mastery) refs.canvasMasteryAssignmentId = mastery.id;
+    else delete refs.canvasMasteryAssignmentId;
+
+    const attendance = findAssignment(refs.attendance?.canvasAssignmentId, ATTENDANCE_ASSIGNMENT_NAME);
+    if (attendance) {
+      refs.attendance = {
+        ...refs.attendance,
+        canvasAssignmentId: attendance.id,
+        pointsPossible: refs.attendance?.pointsPossible ?? attendance.points_possible,
+      };
+    } else {
+      delete refs.attendance;
+    }
+
+    updatedCourse.externalRefs = refs;
   }
 
   function removeCanvasReferences(updatedCourse) {
@@ -470,6 +509,7 @@ export function createCanvasSync({ service, renderTopicHtml }) {
     cleanCanvasCourse,
     repairCanvasReferences,
     removeCanvasReferences,
+    clearCourseAssignmentRefs,
     linkCourseResources,
     updateCanvasTopic,
     createMasteryAssignment,

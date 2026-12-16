@@ -86,6 +86,8 @@ If you want to use Canvas as the gradebook for the course then use `Link course`
 - Restricting topic subset to link
 - Repair/re-link/unlink workflows
 
+Re-linking with **Delete existing pages, quizzes, assignments, and modules** also deletes the *Reading interactions* and *Attendance* assignments, so the form offers to create them again. **Repair** reconnects those two assignments by name and forgets any that no longer exist in Canvas.
+
 <img src="linkToCanvas.png" width="600" />
 
 ### Enable editing mode

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCanvasCourseUrl, getCanvasTopicUrl, getCanvasGradesUrl, hasCanvasTopicLink } from './canvasSync.js';
+import { createCanvasSync, getCanvasCourseUrl, getCanvasTopicUrl, getCanvasGradesUrl, hasCanvasTopicLink } from './canvasSync.js';
 
 test('getCanvasCourseUrl builds the course page url', () => {
   assert.equal(getCanvasCourseUrl('12345'), 'https://byu.instructure.com/courses/12345');
@@ -51,4 +51,40 @@ test('hasCanvasTopicLink reflects whether a topic has any Canvas ref', () => {
   assert.equal(hasCanvasTopicLink({ externalRefs: { canvasAssignmentId: 77 } }), true);
   assert.equal(hasCanvasTopicLink({ externalRefs: {} }), false);
   assert.equal(hasCanvasTopicLink({}), false);
+});
+
+function syncWithAssignments(assignments) {
+  const service = {
+    async makeCanvasApiRequest(endpoint) {
+      if (endpoint.includes('/assignments?page=1')) return assignments;
+      return [];
+    },
+  };
+  return createCanvasSync({ service, renderTopicHtml: async () => '' });
+}
+
+function courseWithRefs(externalRefs) {
+  return { id: 'catalog-1', externalRefs, allTopics: [] };
+}
+
+test('clearCourseAssignmentRefs drops the mastery and attendance assignment refs only', () => {
+  const course = courseWithRefs({ canvasCourseId: '12', canvasScheduleFileId: 's1', canvasMasteryAssignmentId: 5, attendance: { canvasAssignmentId: 6, pointsPerSession: 2, pointsPossible: 50 } });
+  createCanvasSync({ service: {}, renderTopicHtml: async () => '' }).clearCourseAssignmentRefs(course);
+  assert.deepEqual(course.externalRefs, { canvasCourseId: '12', canvasScheduleFileId: 's1' });
+});
+
+test('repair drops course assignment refs whose Canvas assignments were deleted', async () => {
+  const course = courseWithRefs({ canvasCourseId: '12', canvasMasteryAssignmentId: 5, attendance: { canvasAssignmentId: 6, pointsPerSession: 2, pointsPossible: 50 } });
+  await syncWithAssignments([{ id: 77, name: 'Project 1' }]).repairCanvasReferences({ updatedCourse: course, canvasCourseId: '12', setUpdateMessage: () => {} });
+  assert.deepEqual(course.externalRefs, { canvasCourseId: '12' });
+});
+
+test('repair keeps live course assignment refs and adopts re-created ones by name', async () => {
+  const course = courseWithRefs({ canvasCourseId: '12', canvasMasteryAssignmentId: 5, attendance: { canvasAssignmentId: 6, pointsPerSession: 2, pointsPossible: 50 } });
+  await syncWithAssignments([
+    { id: 5, name: 'Reading interactions' },
+    { id: 90, name: 'Attendance', points_possible: 40 },
+  ]).repairCanvasReferences({ updatedCourse: course, canvasCourseId: '12', setUpdateMessage: () => {} });
+  assert.equal(course.externalRefs.canvasMasteryAssignmentId, 5);
+  assert.deepEqual(course.externalRefs.attendance, { canvasAssignmentId: 90, pointsPerSession: 2, pointsPossible: 50 });
 });

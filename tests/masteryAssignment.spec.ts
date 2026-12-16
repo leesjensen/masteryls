@@ -146,3 +146,33 @@ Question B?
   expect(Number.isFinite(post.percentCorrect)).toBe(true);
   expect(post.percentCorrect).toBeGreaterThan(0);
 });
+
+test('Repair drops a mastery assignment that was deleted in Canvas so it can be created again', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: { externalRefs: { canvasCourseId: '12345', canvasMasteryAssignmentId: 9001 } } });
+  await page.route('https://api.github.com/user', async (route: any) => {
+    await route.fulfill({ status: 200, json: { login: 'mock-user' } });
+  });
+  // Canvas content was wiped: every list (pages, quizzes, assignments) comes back empty.
+  await page.route(/.*supabase.co\/functions\/v1\/canvas(\?.+)?/, async (route: any) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+      return;
+    }
+    const body = await route.request().postDataJSON();
+    if (body?.method === 'GET') {
+      await route.fulfill({ status: 200, json: [] });
+      return;
+    }
+    throw new Error(`Unhandled canvas invoke payload: ${JSON.stringify(body)}`);
+  });
+
+  await navigateToDashboard(page);
+  await openCourseLinking(page);
+  await page.getByLabel('Course', { exact: true }).selectOption(COURSE_ID);
+  await expect(page.getByRole('link', { name: 'Reading interactions' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Repair' }).click();
+  await expect(page.locator('#root')).toContainText('repaired successfully');
+  await expect(page.getByRole('button', { name: 'Create mastery assignment' })).toBeEnabled();
+  await expect(page.getByRole('link', { name: 'Reading interactions' })).toHaveCount(0);
+});

@@ -57,6 +57,7 @@ export default function CourseLinkForm({ courseOps, onClose }) {
     try {
       setUpdateMessage('Linking course...');
       await courseOps.linkToCanvas(course, canvasCourseId, deleteExisting, setUpdateMessage, selectedScheduleFileId || null, selectedTopicIds);
+      setCourse(await courseOps.getCourse(course.id));
       showAlert({ message: `${course.title} linked successfully`, type: 'info' });
     } catch (error) {
       showAlert({ message: `Error linking course: ${error.message}`, type: 'error' });
@@ -70,6 +71,7 @@ export default function CourseLinkForm({ courseOps, onClose }) {
     try {
       setUpdateMessage('Repairing references...');
       await courseOps.repairCanvas(course, canvasCourseId, setUpdateMessage);
+      setCourse(await courseOps.getCourse(course.id));
       showAlert({ message: `${course.title} repaired successfully`, type: 'info' });
     } catch (error) {
       showAlert({ message: `Error repairing course references: ${error.message}`, type: 'error' });

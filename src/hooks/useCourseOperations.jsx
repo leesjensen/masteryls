@@ -3212,6 +3212,8 @@ ${topicDescription || 'overview content placeholder'}`;
     if (deleteExisting) {
       setUpdateMessage(`Cleaning up existing Canvas course content`);
       await canvasSync.cleanCanvasCourse({ canvasCourseId, catalogId: updatedCourse.id, setUpdateMessage });
+      // The wipe deleted the Reading interactions / Attendance assignments too.
+      canvasSync.clearCourseAssignmentRefs(updatedCourse);
     }
 
     const dueDatesByTopicId = await getScheduleDueDatesByTopicId(updatedCourse, selectedSchedule?.id || null);
