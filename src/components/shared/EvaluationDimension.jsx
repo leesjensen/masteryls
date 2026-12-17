@@ -21,7 +21,7 @@ export function formatWholeNumber(value) {
   return String(Math.round(value));
 }
 
-function EvidenceBadge({ item }) {
+export function EvidenceBadge({ item }) {
   const value = getEvidenceValue(item);
   const label = value >= 0 ? `+${value} ${item.impact}` : `${value} ${item.impact}`;
   const classes = value >= 0

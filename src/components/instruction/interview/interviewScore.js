@@ -1,65 +1,125 @@
-// Pure scoring for an interview run. Mirrors draScore.js so the same 0-100 score can be
-// computed where progress/mastery is recorded (no React) as is shown in InterviewEvaluation.
+// Pure scoring for an interview run, so the same 0-100 score is computed where progress/mastery
+// is recorded (no React) as is shown in InterviewEvaluation and sent to Canvas.
+//
+// Model: two categories — Competency and Disposition — each made of fixed components. A
+// component's score comes only from its evidence: every item adds or removes the points on its
+// chip (getEvidenceValue: +10/+20/+34, -10/-20/-30), and reaching Exemplary takes
+// INTERVIEW_EVIDENCE_REQUIRED[difficulty] net points. Total = 60% Competency + 40% Disposition,
+// scaled by completed/total sessions when a final ended early (the `coverage` stamp).
 
-import { calculateAttributeScore, calculateDimensionScore, scoreToRatingLevel } from '../dra/draScore.js';
+import { getEvidenceValue, scoreToRatingLevel } from '../dra/draScore.js';
 import { summarizeMessagePastes } from '../../../utils/pasteStats.js';
-import { applyCoverage, readCoverage } from '../../../utils/assessmentCoverage.js';
+import { readCoverage } from '../../../utils/assessmentCoverage.js';
+
+export const INTERVIEW_COMPONENTS = {
+  competency: [
+    { name: 'Role Knowledge', description: 'Knows the domain and technical material the job needs.' },
+    { name: 'Problem Solving', description: 'Reasons through problems out loud and handles ambiguity.' },
+    { name: 'Communication', description: 'Gives clear, structured, concise answers (for example, STAR stories).' },
+    { name: 'Relevant Experience', description: 'Backs claims with concrete examples of past work and results.' },
+  ],
+  disposition: [
+    { name: 'Curiosity', description: 'Asks thoughtful questions and shows a desire to learn.' },
+    { name: 'Collaboration', description: 'Shows how they work with others, credits the team, and handles conflict.' },
+    { name: 'Demeanor', description: 'Stays professional, composed, respectful, and positive under pressure.' },
+  ],
+};
+
+// Net evidence points a component needs to reach 100 (Exemplary), by difficulty.
+export const INTERVIEW_EVIDENCE_REQUIRED = { 1: 60, 2: 80, 3: 100, 4: 120, 5: 140 };
+export const INTERVIEW_CATEGORY_WEIGHTS = { competency: 0.6, disposition: 0.4 };
+
+export function interviewEvidenceRequired(difficulty) {
+  const d = Math.max(1, Math.min(5, Math.round(Number(difficulty) || 3)));
+  return INTERVIEW_EVIDENCE_REQUIRED[d];
+}
+
+function normalizeEvidence(item) {
+  if (typeof item === 'string') return item.trim() ? { detail: item.trim(), polarity: 'positive', impact: 'moderate' } : null;
+  const detail = typeof item?.detail === 'string' ? item.detail.trim() : typeof item?.text === 'string' ? item.text.trim() : '';
+  if (!detail) return null;
+  return {
+    detail,
+    polarity: item.polarity === 'negative' ? 'negative' : 'positive',
+    impact: ['light', 'moderate', 'strong'].includes(item.impact) ? item.impact : 'moderate',
+  };
+}
+
+const nameKey = (name) => String(name || '').trim().toLowerCase();
+
+/** Scores one component from its evidence alone. */
+export function scoreInterviewComponent(component, required) {
+  const items = (Array.isArray(component?.evidence) ? component.evidence : []).map(normalizeEvidence).filter(Boolean);
+  const positive = items.filter((i) => i.polarity === 'positive').reduce((sum, i) => sum + getEvidenceValue(i), 0);
+  const negative = items.filter((i) => i.polarity === 'negative').reduce((sum, i) => sum + Math.abs(getEvidenceValue(i)), 0);
+  const net = positive - negative;
+  const score = Math.max(0, Math.min(1, net / required)) * 100;
+  const tip = typeof component?.tip === 'string' ? component.tip.trim() : '';
+  return { name: component?.name || '', summary: component?.summary || '', tip, items, positive, negative, net, score, level: scoreToRatingLevel(score) };
+}
+
+// The category's components in the fixed order; a component the evaluator left out counts as no
+// evidence. Extra components the evaluator returned (or older evaluations' attributes) are kept.
+function scoreCategory(category, key, required) {
+  const source = Array.isArray(category?.components) ? category.components : Array.isArray(category?.attributes) ? category.attributes : [];
+  const byName = new Map(source.map((c) => [nameKey(c?.name), c]));
+  const fixed = INTERVIEW_COMPONENTS[key].map((def) => scoreInterviewComponent({ ...(byName.get(nameKey(def.name)) || {}), name: def.name }, required));
+  const fixedNames = new Set(INTERVIEW_COMPONENTS[key].map((def) => nameKey(def.name)));
+  const extra = source.filter((c) => c?.name && !fixedNames.has(nameKey(c.name))).map((c) => scoreInterviewComponent(c, required));
+  const components = [...fixed, ...extra];
+  const score = components.reduce((sum, c) => sum + c.score, 0) / components.length;
+  return { summary: category?.summary || '', score, level: scoreToRatingLevel(score), components };
+}
 
 /**
- * Computes the overall 0-100 assessment score from an interview evaluation.
- * Sessions are the primary driver; Character (Competency + Disposition) scales how much of
- * the session score counts. When the evaluation carries a `coverage` stamp (a final that ended
- * before every session was done — see withInterviewCoverage), each unfinished session counts as
- * 0 in the session average.
+ * The "How to improve" list: each component's interview-grounded tip, for the components that are
+ * not yet Exemplary, weakest first (so the tips aim at the scores that can still rise). The evaluator
+ * writes a tip for every component without knowing the computed levels; choosing here keeps the
+ * targeting deterministic. Evaluations written before per-component tips fall back to their
+ * `actions` list (no component). Returns [{ component, level, tip }].
+ */
+export function interviewImprovementTips(evaluation, scored, max = 4) {
+  if (!evaluation || !scored) return [];
+  const components = [...scored.competency.components, ...scored.disposition.components];
+  if (components.some((c) => c.tip)) {
+    return components
+      .filter((c) => c.tip && c.level !== 'Exemplary')
+      .sort((a, b) => a.score - b.score)
+      .slice(0, max)
+      .map((c) => ({ component: c.name, level: c.level, tip: c.tip }));
+  }
+  return (Array.isArray(evaluation.actions) ? evaluation.actions : [])
+    .map((a) => String(a || '').trim())
+    .filter(Boolean)
+    .map((tip) => ({ component: null, level: null, tip }));
+}
+
+/** Normalized concerns: [{ name, severity: Minor|Moderate|Major, description }]. Never scored. */
+export function readInterviewConcerns(evaluation) {
+  return (Array.isArray(evaluation?.concerns) ? evaluation.concerns : [])
+    .filter((c) => c && (c.name || c.description))
+    .map((c) => ({ name: String(c.name || 'Concern'), severity: ['Minor', 'Moderate', 'Major'].includes(c.severity) ? c.severity : 'Minor', description: String(c.description || '') }));
+}
+
+/**
+ * Computes the overall 0-100 interview score.
  *
- * @returns {null | { rawScore: number, score: number, level: string, sessions, competency, disposition, characterScore: number, processMultiplier: number }}
+ * @returns {null | { score, rawScore, level, competency, disposition, coverage, coverageFactor, required }}
  */
 export function computeInterviewScore(evaluation, difficulty = 3) {
   if (!evaluation) return null;
-
-  const rawSessions = evaluation.sessions || [];
-  const evaluatedAttrs = rawSessions.map((s) => ({
-    name: s.title || s.sessionId || 'Session',
-    summary: s.summary || '',
-    rating: s.rating || 'Beginning',
-    evidence: s.evidence || [],
-    calculation: calculateAttributeScore(s, 'Beginning', difficulty),
-  }));
-
+  const required = interviewEvidenceRequired(difficulty);
+  const competency = scoreCategory(evaluation.competency, 'competency', required);
+  const disposition = scoreCategory(evaluation.disposition, 'disposition', required);
   const coverage = readCoverage(evaluation);
-  const { attributes: sessionAttrs, score: sessionScore } = applyCoverage(evaluatedAttrs, coverage);
-
-  const sessionEvidence = sessionAttrs.reduce(
-    (acc, s) => {
-      const st = s.calculation.evidenceStats;
-      return { count: acc.count + st.count, positiveSupport: acc.positiveSupport + st.positiveSupport, negativeSupport: acc.negativeSupport + st.negativeSupport };
-    },
-    { count: 0, positiveSupport: 0, negativeSupport: 0 },
-  );
-  sessionEvidence.netSupport = Math.max(0, sessionEvidence.positiveSupport - sessionEvidence.negativeSupport);
-
-  const sessions = {
-    score: sessionScore,
-    displayedLevel: scoreToRatingLevel(sessionScore),
-    summary: coverage
-      ? `${coverage.total - coverage.notCompleted.length} of ${coverage.total} interview sessions completed; unfinished sessions count as 0`
-      : `${rawSessions.length} interview session${rawSessions.length !== 1 ? 's' : ''} evaluated`,
-    attributes: sessionAttrs,
-    evidenceStats: sessionEvidence,
-  };
-
-  const competency = calculateDimensionScore(evaluation.competency, difficulty);
-  const disposition = calculateDimensionScore(evaluation.disposition, difficulty);
-  const characterScore = (competency.score + disposition.score) / 2;
-  const processMultiplier = 0.5 + 0.5 * (characterScore / 100);
-  const rawScore = sessionScore * processMultiplier;
-
-  return { rawScore, score: Math.round(rawScore), level: scoreToRatingLevel(rawScore), sessions, competency, disposition, characterScore, processMultiplier, coverage };
+  const coverageFactor = coverage ? Math.max(0, coverage.total - coverage.notCompleted.length) / coverage.total : 1;
+  const rawScore = (INTERVIEW_CATEGORY_WEIGHTS.competency * competency.score + INTERVIEW_CATEGORY_WEIGHTS.disposition * disposition.score) * coverageFactor;
+  return { rawScore, score: Math.round(rawScore), level: scoreToRatingLevel(rawScore), competency, disposition, coverage, coverageFactor, required };
 }
 
 /**
  * Stamps a completing FINAL run's evaluation with the sessions the learner never got to, so
- * computeInterviewScore counts them as 0. `evaluatedSessions` are the sessions sent to the
+ * computeInterviewScore scales the total by completed/total sessions. `evaluatedSessions` are the sessions sent to the
  * evaluator (sessionsForEvaluation); everything else in the run — pending, skipped after the
  * interviewer ended it, or left before answering — is "not completed". Practice runs and runs
  * with every session evaluated are returned unchanged (no stamp).
@@ -165,19 +225,31 @@ export function summarizeRunPastes(run) {
 }
 
 /**
- * Builds a compact markdown summary of an interview evaluation, suitable for posting as
- * Canvas submission feedback (see courseOps.addProgress's interview Canvas-sync branch).
+ * Builds the markdown Canvas submission comment. It carries exactly one score: pass the
+ * `score` that was submitted as the grade (details.masteryScore) so the two always match; without
+ * it the score is computed at `difficulty`. Components show levels only, never numbers.
  */
-export function formatInterviewFeedbackForCanvas(evaluation, difficulty = 3) {
+export function formatInterviewFeedbackForCanvas(evaluation, difficulty = 3, score = null) {
   if (!evaluation) return '';
   const scored = computeInterviewScore(evaluation, difficulty);
-  const lines = [];
-  if (scored) lines.push(`**Overall: ${scored.score}/100 (${scored.level})**`);
-  if (scored?.sessions?.summary) lines.push(`\n**Sessions:** ${scored.sessions.summary}`);
-  if (scored?.competency?.summary) lines.push(`\n**Competency:** ${scored.competency.summary}`);
-  if (scored?.disposition?.summary) lines.push(`\n**Disposition:** ${scored.disposition.summary}`);
+  const total = Number.isFinite(Number(score)) && score !== null ? Math.round(Number(score)) : scored.score;
+  const lines = [`**Score: ${total}/100 (${scoreToRatingLevel(total)})**`];
+  if (scored.coverage) {
+    const done = scored.coverage.total - scored.coverage.notCompleted.length;
+    lines.push(`\nEnded early: ${done} of ${scored.coverage.total} sessions completed, so the score was scaled to ${done}/${scored.coverage.total}.`);
+  }
+  if (evaluation.summary) lines.push(`\n${String(evaluation.summary).trim()}`);
 
-  const concerns = Array.isArray(evaluation.concerns) ? evaluation.concerns : [];
+  const tips = interviewImprovementTips(evaluation, scored);
+  if (tips.length > 0) {
+    lines.push('\n**How to improve:**');
+    tips.forEach((t) => lines.push(`- ${t.component ? `**${t.component}** (${t.level}): ` : ''}${t.tip}`));
+  }
+
+  lines.push(`\n**Competency:** ${scored.competency.components.map((c) => `${c.name} (${c.level})`).join(', ')}`);
+  lines.push(`\n**Disposition:** ${scored.disposition.components.map((c) => `${c.name} (${c.level})`).join(', ')}`);
+
+  const concerns = readInterviewConcerns(evaluation);
   if (concerns.length > 0) {
     lines.push('\n**Concerns:**');
     concerns.forEach((c) => lines.push(`- ${c.name} (${c.severity}): ${c.description}`));

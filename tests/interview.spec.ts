@@ -89,13 +89,26 @@ const SCENARIO = {
 };
 
 const EVALUATION = {
-  sessions: [{ sessionId: 'Recruiter Screen', rating: 'Developing', summary: 'Communicated clearly.', evidence: [{ detail: 'Explained a past project well', polarity: 'positive', impact: 'strong' }] }],
-  competency: { rating: 'Emerging', summary: 'Shows foundational knowledge.', attributes: [{ name: 'Domain Knowledge', rating: 'Emerging', summary: 'Some gaps.', evidence: [] }] },
-  disposition: { rating: 'Developing', summary: 'Engaged and curious.', attributes: [{ name: 'Curiosity', rating: 'Developing', summary: 'Asked good questions.', evidence: [] }] },
+  version: 2,
+  summary: 'You communicated clearly and showed real enthusiasm for the role.',
+  competency: {
+    summary: 'Shows foundational knowledge.',
+    components: [
+      { name: 'Role Knowledge', summary: 'Some gaps.', tip: 'When asked about caching, name the trade-off you chose.', evidence: [{ detail: 'Explained a past project well', polarity: 'positive', impact: 'strong' }] },
+      { name: 'Communication', summary: 'Clear answers.', evidence: [{ detail: 'Structured answers clearly', polarity: 'positive', impact: 'strong' }, { detail: 'Summarized the project concisely', polarity: 'positive', impact: 'moderate' }] },
+    ],
+  },
+  disposition: {
+    summary: 'Engaged and curious.',
+    components: [
+      { name: 'Curiosity', summary: 'Asked good questions.', evidence: [{ detail: 'Asked about the team roadmap', polarity: 'positive', impact: 'moderate' }] },
+      { name: 'Demeanor', summary: 'Calm.', tip: 'When Amina pushed back on your estimate, you went quiet; acknowledge the concern and explain your reasoning.', evidence: [{ detail: 'Stayed composed', polarity: 'positive', impact: 'light' }] },
+    ],
+  },
   concerns: [],
 };
 
-function installInterviewGemini(page: any, scenario: any = SCENARIO, evaluation: any = EVALUATION) {
+function installInterviewGemini(page: any, scenario: any = SCENARIO, evaluation: any = EVALUATION, { closeAfterAnswer = false } = {}) {
   page.context().route(/.*supabase.co\/functions\/v1\/gemini(\?.+)?/, async (route: any) => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
@@ -109,7 +122,11 @@ function installInterviewGemini(page: any, scenario: any = SCENARIO, evaluation:
     } else if (/supportive coach/i.test(promptText)) {
       text = JSON.stringify({ feedback: 'Keep practicing.', hints: [], suggestions: [] });
     } else if (/role-playing as the interviewer/i.test(promptText)) {
-      text = JSON.stringify({ replies: [{ speakerKey: 'recruiter', speakerName: 'Amina Farouk', speakerRole: 'Recruiter', text: 'Tell me about yourself.' }], sessionComplete: false, interviewTerminated: false, sessionSummary: '' });
+      // With closeAfterAnswer, the interviewer signs off once the candidate has replied.
+      const answered = /I build backend services/.test(promptText);
+      text = closeAfterAnswer && answered
+        ? JSON.stringify({ replies: [{ speakerKey: 'recruiter', speakerName: 'Amina Farouk', speakerRole: 'Recruiter', text: 'Thanks, we will be in touch.' }], sessionComplete: true, interviewTerminated: false, sessionSummary: 'Went well.' })
+        : JSON.stringify({ replies: [{ speakerKey: 'recruiter', speakerName: 'Amina Farouk', speakerRole: 'Recruiter', text: 'Tell me about yourself.' }], sessionComplete: false, interviewTerminated: false, sessionSummary: '' });
     } else {
       text = JSON.stringify(scenario);
     }
@@ -158,10 +175,44 @@ test('interview final assessment completion posts a non-autograded suggestion to
   expect(payload.canvasAssignmentId).toBe(777);
   expect(payload.pointsPossible).toBe(100);
   expect(typeof payload.percentCorrect).toBe('number');
-  expect(payload.feedback).toContain('Overall');
+  // One score in the comment, the same as the grade, plus the summary and actions.
+  expect(payload.feedback).toContain(`Score: ${payload.percentCorrect}/100`);
+  expect(payload.feedback.match(/\/100/g)).toHaveLength(1);
+  expect(payload.feedback).toContain('You communicated clearly');
+  expect(payload.feedback).toContain('When Amina pushed back on your estimate');
+
+  // How to improve: interview-grounded tips for the weakest components first, labeled by component.
+  await expect(page.getByTestId('interview-feedback')).toContainText('How to improve');
+  const tips = page.getByTestId('interview-improvement-tip');
+  await expect(tips).toHaveCount(2);
+  await expect(tips.first()).toContainText('Demeanor');
+  await expect(tips.first()).toContainText('Beginning');
+  await expect(tips.nth(1)).toContainText('Role Knowledge');
+  await expect(page.getByTestId('interview-category-competency')).toBeVisible();
+  await expect(page.getByTestId('interview-category-disposition')).toBeVisible();
+  await expect(page.getByTestId('interview-component')).toHaveCount(7);
+  await page.getByTestId('interview-component').filter({ hasText: 'Communication' }).getByRole('button').click();
+  await expect(page.getByText('+34 strong')).toBeVisible();
+  await expect(page.getByText('Session multiplier')).toHaveCount(0);
 });
 
-test('interview final ended after the first session warns first and scores the unfinished sessions as 0', async ({ page }) => {
+test('interview evaluation shows concerns such as asking to end the interview', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: false, finalMode: true }));
+  installInterviewGemini(page, SCENARIO, { ...EVALUATION, concerns: [{ name: 'Asked to end the interview', severity: 'Major', description: 'Said they did not want to continue.' }] });
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'Start final interview' }).click();
+  await page.getByRole('button', { name: 'Complete assessment' }).click();
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+
+  const concerns = page.getByTestId('interview-concerns');
+  await expect(concerns).toContainText('Asked to end the interview');
+  await expect(concerns).toContainText('Major');
+});
+
+test('interview final ended after the first session warns first and scales the score by sessions completed', async ({ page }) => {
   const gradebookCalls: any[] = [];
   const threeSessions = {
     ...SCENARIO,
@@ -187,19 +238,18 @@ test('interview final ended after the first session warns first and scores the u
   await responseBox.press('Enter');
   await expect(page.getByText('I build backend services.')).toBeVisible();
 
-  // Leaving after the first session warns that the other two will count as 0.
+  // Leaving after the first session warns that the score will be scaled down.
   await page.getByRole('button', { name: 'Complete assessment' }).click();
   const confirmDialog = page.getByRole('dialog');
   await expect(confirmDialog.getByText(/not finished 2 of the 3 interview sessions/)).toBeVisible();
   await confirmDialog.getByRole('button', { name: 'Complete', exact: true }).click();
 
   await expect(page.getByTestId('assessment-coverage-notice')).toContainText('1 of 3 sessions completed');
-  // The evaluator only rated the first session; averaged over all three the overall score drops
-  // from 20 to 7, and Canvas gets the penalized score.
-  await expect(page.getByText('7 / 100')).toBeVisible();
+  // The evidence scores 17; one of three sessions done scales it to 6, and Canvas gets that score.
+  await expect(page.getByTestId('interview-total-score')).toHaveText('6 / 100');
   await expect.poll(() => gradebookCalls.length).toBe(1);
-  expect(gradebookCalls[0].feedback).toContain('Overall: 7/100');
-  expect(gradebookCalls[0].percentCorrect).toBe(7);
+  expect(gradebookCalls[0].feedback).toContain('Score: 6/100');
+  expect(gradebookCalls[0].percentCorrect).toBe(6);
 });
 
 test('interview final with author instructions requires acknowledgment before starting', async ({ page }) => {
@@ -278,7 +328,7 @@ test('interview complete assessment asks for confirmation and Cancel aborts', as
   await expect(page.getByText('Evaluation Snapshot')).toHaveCount(0);
 });
 
-test('interview: chat footer and completion screen do not offer a new practice run after finishing', async ({ page }) => {
+test('interview: after finishing, the chat offers View evaluation (no completion page) and no new practice run', async ({ page }) => {
   await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
   installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: false }));
   installInterviewGemini(page);
@@ -293,18 +343,80 @@ test('interview: chat footer and completion screen do not offer a new practice r
   await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
 
   await page.getByRole('button', { name: 'Interview', exact: true }).click();
-  const resultsButton = page.getByRole('button', { name: 'View results' });
+  const resultsButton = page.getByRole('button', { name: 'View evaluation' }).first();
   await expect(resultsButton).toBeVisible();
   // Scoped to the chat footer itself (not page-wide) since the persistent top action bar
   // legitimately still offers "New practice run" here - practice mode remains available and
   // the final hasn't been taken. Only the chat footer's own copy should be gone.
   await expect(resultsButton.locator('..').getByRole('button', { name: 'New practice run' })).toHaveCount(0);
 
+  // There is no intermediate "Interview complete" page: the button opens the evaluation directly.
   await resultsButton.click();
-  const completeHeading = page.getByText('Interview complete', { exact: true });
-  await expect(completeHeading).toBeVisible();
-  await expect(page.getByRole('button', { name: 'View Evaluation' })).toBeVisible();
-  await expect(completeHeading.locator('../..').getByRole('button', { name: 'New practice run' })).toHaveCount(0);
+  await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
+  await expect(page.getByText('Interview complete', { exact: true })).toHaveCount(0);
+});
+
+test('interview: when the interviewer closes the last session the learner goes straight to the evaluation', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: false }));
+  installInterviewGemini(page, SCENARIO, EVALUATION, { closeAfterAnswer: true });
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'Start practice interview' }).click();
+  await page.getByRole('button', { name: 'Interview', exact: true }).click();
+  await expect(page.getByText('Tell me about yourself.')).toBeVisible();
+  const responseBox = page.getByPlaceholder('Type your response…');
+  await responseBox.fill('I build backend services.');
+  await responseBox.press('Enter');
+
+  // No "Interview complete" page in between: the Evaluation tab opens on its own.
+  await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
+  await expect(page.getByText('Interview complete', { exact: true })).toHaveCount(0);
+});
+
+async function completePracticeWithPaste(page: any) {
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'Start practice interview' }).click();
+  await page.getByRole('button', { name: 'Interview', exact: true }).click();
+  await expect(page.getByText('Tell me about yourself.')).toBeVisible();
+  const responseBox = page.getByPlaceholder('Type your response…');
+  await responseBox.focus();
+  await responseBox.evaluate((el: HTMLTextAreaElement) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'backend services and');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await responseBox.fill('I build backend services and APIs');
+  await responseBox.press('Enter');
+  await expect(page.getByText('I build backend services and APIs')).toBeVisible();
+  await page.getByRole('button', { name: 'Complete assessment' }).click();
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
+}
+
+test('interview: staff see the paste summary on a practice evaluation', async ({ page }) => {
+  // The default test user is staff (root).
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: false }));
+  installInterviewGemini(page);
+  await completePracticeWithPaste(page);
+  await expect(page.getByTestId('interview-paste-chip')).toHaveText('1 paste · 3 of 6 words');
+});
+
+test('interview: a learner never sees the paste summary on their evaluation', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  // Strip the default staff roles so the user is a plain learner.
+  await page.route(/.*supabase.co\/rest\/v1\/role(\?.+)?/, async (route: any) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: [] });
+    await route.fulfill({ status: 201, json: {} });
+  });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: false }));
+  installInterviewGemini(page);
+  await completePracticeWithPaste(page);
+  await expect(page.getByRole('button', { name: 'All evaluations' })).toHaveCount(0);
+  await expect(page.getByTestId('interview-paste-chip')).toHaveCount(0);
 });
 
 test('interview: completing the final removes new-practice-run and retake-final options everywhere', async ({ page }) => {

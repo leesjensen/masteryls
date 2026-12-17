@@ -7,6 +7,7 @@ import { MERMAID_PROMPT_GUIDELINES } from '../utils/mermaidPromptGuidelines.js';
 import { INLINE_CODE_PROMPT_GUIDELINE, convertMathDelimitersToInlineCode } from '../utils/inlineCodeMarkdown.js';
 import { buildImagePromptText, IMAGE_STYLE_VISUAL } from '../utils/imagePrompt.js';
 import { DEFAULT_AUDIENCE_LEVEL, formatEditorContext, editorContextRequirements, formatInteractionContext, interactionContextRequirements, formatCourseContext, formatPreviousAttempt, clampTail, MAX_TOPIC_CONTEXT_CHARS, URL_CONTENT_MAX_CHARS, partialSubmissionNotice, partialReviewNote, urlExcerptWasTruncated } from '../utils/aiContext.js';
+import { INTERVIEW_COMPONENTS } from '../components/instruction/interview/interviewScore.js';
 
 /**
  * Generates a course structure in JSON format using AI, based on the provided title and description.
@@ -680,11 +681,11 @@ Rules:
 // ─── Interview generators ────────────────────────────────────────────────────
 
 const INTERVIEW_DIFFICULTY_TABLE = {
-  1: { sessions: '2', questions: '3–4', seniority: 'entry-level employees', disposition: 'warm, encouraging, and patient — happy to rephrase or help' },
-  2: { sessions: '2–3', questions: '4–5', seniority: 'junior to mid-level professionals', disposition: 'friendly and supportive with occasional follow-up questions' },
-  3: { sessions: '3', questions: '5–6', seniority: 'mid-level to senior professionals', disposition: 'professional and neutral — expects clear, substantive answers' },
-  4: { sessions: '4', questions: '6–7', seniority: 'senior and lead professionals', disposition: 'probing and skeptical — pushes back on weak or vague answers' },
-  5: { sessions: '4–5', questions: '7–8', seniority: 'senior, principal, and VP-level', disposition: 'demanding and exacting — direct challenges, high expectations, no hand-holding' },
+  1: { sessions: '2', questions: '3–4', seniority: 'entry-level employees', disposition: 'warm, encouraging, and patient — happy to rephrase or help', questionDepth: 'foundational and behavioral questions about the basics of the role; no trick questions' },
+  2: { sessions: '2–3', questions: '4–5', seniority: 'junior to mid-level professionals', disposition: 'friendly and supportive with occasional follow-up questions', questionDepth: 'mostly behavioral and introductory technical questions, with simple follow-ups' },
+  3: { sessions: '3', questions: '5–6', seniority: 'mid-level to senior professionals', disposition: 'professional and neutral — expects clear, substantive answers', questionDepth: 'a balance of behavioral and technical questions, including a realistic scenario to reason through' },
+  4: { sessions: '4', questions: '6–7', seniority: 'senior and lead professionals', disposition: 'probing and skeptical — pushes back on weak or vague answers', questionDepth: 'in-depth technical and situational questions with ambiguous scenarios and probing follow-ups' },
+  5: { sessions: '4–5', questions: '7–8', seniority: 'senior, principal, and VP-level', disposition: 'demanding and exacting — direct challenges, high expectations, no hand-holding', questionDepth: 'deep technical, design, and judgment questions with ambiguous scenarios and challenging follow-ups that test the limits of the answer' },
 };
 
 export async function aiInterviewScenarioGenerator({ discipline, jobTitle, jobDescription, difficulty, learningOutcomes }) {
@@ -705,6 +706,7 @@ At difficulty ${d}:
 - Questions per session: ${dt.questions}
 - Interviewer seniority: ${dt.seniority}
 - Interviewer disposition: ${dt.disposition}
+- Question depth: ${dt.questionDepth}
 
 Generate a realistic interview scenario with multiple sessions. Each session has one or more interviewers.
 
@@ -785,6 +787,7 @@ CONVERSATION SO FAR:
 ${history || '(session just started — open with a greeting and first question)'}
 
 DIFFICULTY: ${d} / 5 — interviewer disposition: ${dt.disposition}
+QUESTION DEPTH: ${dt.questionDepth}
 
 Candidate has answered approximately ${candidateTurns} of the planned ${targetCount} questions.
 
@@ -830,7 +833,10 @@ export async function aiInterviewEvaluationGenerator(scenario, sessions, intervi
 
   const priorText = previousEvaluation ? JSON.stringify(previousEvaluation, null, 2) : '(none)';
 
-  const prompt = `You are evaluating a candidate's performance in a job interview simulation.
+  const componentLines = (key) => INTERVIEW_COMPONENTS[key].map((c) => `- ${c.name}: ${c.description}`).join('\n');
+  const componentTemplate = (key) => INTERVIEW_COMPONENTS[key].map((c) => `{ "name": "${c.name}", "summary": "<one sentence>", "tip": "<one or two sentences>", "evidence": [ { "detail": "...", "polarity": "positive", "impact": "moderate" } ] }`).join(', ');
+
+  const prompt = `You are evaluating a candidate's performance in a job interview simulation and coaching them to improve.
 
 ROLE: ${scenario?.title || ''}
 COMPANY: ${scenario?.company || ''}
@@ -841,37 +847,41 @@ ${sessionText || '(no sessions completed)'}
 PREVIOUS EVALUATION:
 ${priorText}
 
-Difficulty: ${d} (1=very easy, 5=very hard). Calibrate rating thresholds accordingly.
+Evaluate the candidate in two categories, each made of fixed components:
 
-Evaluate the candidate across three areas:
+COMPETENCY (can they do the job?)
+${componentLines('competency')}
 
-1. Sessions: rate each session individually.
-2. Competency attributes: Domain Knowledge, Communication, Problem Solving, Technical Depth, Role Clarity
-3. Disposition attributes: Curiosity, Ownership, Integrity, Persistence, Empathy, Accountability
+DISPOSITION (how do they show up?)
+${componentLines('disposition')}
 
-For each session and each attribute, provide a rating (exactly one of: Beginning, Emerging, Developing, Proficient, Exemplary), a one-sentence summary, and up to 5 evidence items.
-
-Each evidence item must include:
-- "detail": a concise observation from the candidate's actual behavior
+For every component give a one-sentence summary, a "tip", and up to 6 evidence items. Each evidence item must include:
+- "detail": a concise observation tied to something the candidate actually said or did
 - "polarity": "positive" or "negative"
 - "impact": "light", "moderate", or "strong"
 
-${previousEvaluation ? `When a previous evaluation exists, update conservatively — keep stable ratings and confirmed evidence, update where new behavior changes the picture.` : ''}
+Judge impact on an absolute scale. Do NOT adjust for difficulty: the scoring already sets how much evidence is needed at difficulty ${d}. The score is computed only from the evidence, so give credit only for what was demonstrated.
+
+Each component's "tip" coaches the candidate on how to show more of that component in an interview, based on what they actually did or didn't do in THIS interview. Point to a specific moment (a question they were asked, an answer they gave, or an opportunity they missed), then say concretely what to do differently in the moment next time — e.g. "When Priya asked about the outage, you described the fix but not the impact; next time, close the story with the result and what you learned." A tip is about interview behavior, never homework: do not suggest researching tools or the company, preparing demos, or studying topics. Write a tip for every component, even strong ones (suggest how to go from good to excellent).
+
+Also write:
+- "summary": an encouraging 3–5 sentence paragraph addressed to the candidate as "you" — what went well first, then the one or two most important areas to improve, grounded in what happened in this interview
+- "concerns": serious issues a hiring team would flag, each with a severity of Minor, Moderate, or Major. Flag: asking to end the interview or refusing to continue, rudeness or hostility, anti-social behavior, legal or ethical concerns, dishonesty or fabrication, and discriminatory or inappropriate remarks. The same behavior may also appear as negative evidence on the relevant component, and the summary should mention it.
+
+${previousEvaluation ? `A previous evaluation exists: keep its confirmed evidence, add evidence from new conversation, and rewrite the summary and tips to reflect the whole interview so far.` : ''}
 
 Return a raw JSON object (no markdown code fence):
 {
-  "sessions": [
-    { "sessionId": "session title", "rating": "<level>", "summary": "<one sentence>", "evidence": [ { "detail": "...", "polarity": "positive", "impact": "moderate" } ] }
-  ],
-  "competency": { "rating": "<level>", "summary": "<one sentence>", "attributes": [ { "name": "Domain Knowledge", "rating": "<level>", "summary": "<one sentence>", "evidence": [ ... ] } ] },
-  "disposition": { "rating": "<level>", "summary": "<one sentence>", "attributes": [ { "name": "Curiosity", "rating": "<level>", "summary": "<one sentence>", "evidence": [ ... ] } ] },
+  "version": 2,
+  "summary": "<paragraph>",
+  "competency": { "summary": "<one sentence>", "components": [ ${componentTemplate('competency')} ] },
+  "disposition": { "summary": "<one sentence>", "components": [ ${componentTemplate('disposition')} ] },
   "concerns": [ { "name": "<short label>", "severity": "Minor|Moderate|Major", "description": "<one sentence>" } ]
 }
 
 Rules:
-- Base every judgment only on observed evidence
-- When evidence is sparse, use lower ratings (Beginning/Emerging)
-- Include all five Competency attributes and all six Disposition attributes
+- Base every judgment only on observed evidence; a component with no evidence gets an empty evidence array
+- Include every component listed above, with exactly those names
 - Return an empty array for concerns if there are none
 - Return only the JSON object`;
 
@@ -919,7 +929,7 @@ Calibrate how directive your coaching is based on difficulty:
 
 Rules:
 - Encourage good communication habits and point to gaps without giving away ideal answers
-- If evaluation is available, focus coaching on the weakest dimension or attribute
+- If evaluation is available, focus coaching on the weakest component (and any concerns)
 - Keep each item concise
 - Return only the JSON object`;
 

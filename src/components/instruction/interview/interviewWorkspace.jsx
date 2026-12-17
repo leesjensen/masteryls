@@ -74,14 +74,10 @@ function SessionSidebar({ sessions = [], currentIndex = -1, selectedIndex = -1, 
         {isRunComplete && (
           <button
             onClick={onSelectCompletion}
-            className={`w-full text-left px-3 py-2 rounded border text-sm transition-colors flex items-center gap-2 ${
-              selectedIndex === null
-                ? 'border-blue-400 bg-blue-50 text-blue-800 cursor-pointer'
-                : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer'
-            }`}
+            className="w-full text-left px-3 py-2 rounded border border-gray-200 bg-white text-sm text-gray-700 transition-colors hover:bg-gray-50 cursor-pointer flex items-center gap-2"
           >
-            <BadgeCheck size={16} className={selectedIndex === null ? 'text-blue-500' : 'text-gray-400'} />
-            <span className="font-semibold">Interview Complete</span>
+            <BadgeCheck size={16} className="text-green-500" />
+            <span className="font-semibold">View evaluation</span>
           </button>
         )}
       </div>
@@ -94,7 +90,6 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
   const [openingPending, setOpeningPending] = React.useState(false);
   const [advancing, setAdvancing] = React.useState(false);
   const [viewIndex, setViewIndex] = React.useState(null);
-  const [showCompletion, setShowCompletion] = React.useState(false);
 
   const sessions = run?.sessions || [];
   const currentSessionIndex = run?.currentSessionIndex ?? 0;
@@ -104,7 +99,6 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
   // When the active session advances or a new run starts, snap back to the live view
   React.useEffect(() => {
     setViewIndex(null);
-    setShowCompletion(false);
   }, [run?.runId, currentSessionIndex]);
 
   const viewedIndex = viewIndex ?? currentSessionIndex;
@@ -113,7 +107,6 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
   const isCurrentSessionDone = currentSession?.state === 'completed';
 
   function handleSelectSession(i) {
-    setShowCompletion(false);
     setViewIndex((prev) => (prev === i ? null : i));
   }
 
@@ -236,7 +229,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
         );
         finalRun = { ...finalRun, evaluation };
         if (isLastSession || result?.interviewTerminated) {
-          // Sessions skipped because the interviewer ended the interview count as 0 in a final.
+          // Sessions skipped because the interviewer ended the interview scale down a final's score.
           finalRun = { ...finalRun, evaluation: withInterviewCoverage(evaluation, finalRun, completedSessions), completedAt: Date.now() };
         }
       }
@@ -249,6 +242,8 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
           { state: 'completed', mode: finalRun.mode, difficulty: finalRun.difficulty, startedAt: finalRun.createdAt ?? null, sessionsCompleted: summary.sessionsCompleted, totalSessions: summary.totalSessions, masteryScore: summary.score, pasteCount: summary.pasteCount, pastedWords: summary.pastedWords, responseWords: summary.responseWords, evaluation: finalRun.evaluation },
           { force: true },
         );
+        // The interviewer closed the last session (or ended the interview): go straight to the evaluation.
+        setActiveTab('evaluation');
       }
     } finally {
       setSending(false);
@@ -310,11 +305,11 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
     if (isRunComplete) return (
       <div className="flex items-center gap-2 flex-wrap">
         <button
-          onClick={() => setShowCompletion(true)}
+          onClick={() => setActiveTab('evaluation')}
           className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700"
         >
           <BadgeCheck size={15} />
-          View results
+          View evaluation
         </button>
       </div>
     );
@@ -332,24 +327,6 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
     );
     return null;
   })();
-
-  const completionScreen = (
-    <div className="flex flex-col items-center justify-center flex-1 gap-5 p-8 text-center">
-      <BadgeCheck size={40} className="text-green-500" />
-      <div>
-        <div className="text-base font-semibold text-gray-800 mb-1">Interview complete</div>
-        <div className="text-sm text-gray-500">Your evaluation is ready. You can also select any session in the schedule to review the conversation.</div>
-      </div>
-      <div className="flex gap-3 flex-wrap justify-center">
-        <button
-          onClick={() => setActiveTab('evaluation')}
-          className="px-4 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700"
-        >
-          View Evaluation
-        </button>
-      </div>
-    </div>
-  );
 
   const chatPanel = (
     <>
@@ -381,14 +358,14 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
       <SessionSidebar
         sessions={sessions}
         currentIndex={isRunComplete || isCurrentSessionDone ? -1 : currentSessionIndex}
-        selectedIndex={showCompletion ? null : viewIndex}
+        selectedIndex={viewIndex}
         allInterviewers={run.interviewers || []}
         onSelect={handleSelectSession}
         isRunComplete={isRunComplete}
-        onSelectCompletion={() => { setShowCompletion(true); setViewIndex(null); }}
+        onSelectCompletion={() => setActiveTab('evaluation')}
       />
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-        {showCompletion ? completionScreen : chatPanel}
+        {chatPanel}
       </div>
     </div>
   );

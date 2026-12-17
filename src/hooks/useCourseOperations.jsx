@@ -1993,7 +1993,9 @@ ${topicDescription || 'overview content placeholder'}`;
           course,
           learnerEmail: progressUser.email,
           percentCorrect: details?.masteryScore,
-          feedback: markdownToHtml(formatInterviewFeedbackForCanvas(details?.evaluation)),
+          // One score in the comment, identical to the grade above (the comment once recomputed it at
+          // the default difficulty, so learners saw two different numbers).
+          feedback: markdownToHtml(formatInterviewFeedbackForCanvas(details?.evaluation, details?.difficulty, details?.masteryScore)),
         });
       }
 

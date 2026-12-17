@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countRunPastes, summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore, sessionsForEvaluation, findOpenInterviewRun, computeInterviewScore, withInterviewCoverage, interviewCompletionGap, formatInterviewFeedbackForCanvas } from './interviewScore.js';
+import { countRunPastes, summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore, sessionsForEvaluation, findOpenInterviewRun, computeInterviewScore, withInterviewCoverage, interviewCompletionGap, formatInterviewFeedbackForCanvas, interviewEvidenceRequired, readInterviewConcerns, interviewImprovementTips, INTERVIEW_COMPONENTS } from './interviewScore.js';
 
 test('countRunPastes sums user-message pasteCount across all sessions', () => {
   const run = {
@@ -90,16 +90,58 @@ test('summarizeRunPastes totals pasted words against every word the learner sent
   assert.equal(summary.responseWords, 6);
 });
 
-function strongEvaluation(sessionTitles) {
-  const strong = [{ detail: 'a', polarity: 'positive', impact: 'strong' }, { detail: 'b', polarity: 'positive', impact: 'strong' }, { detail: 'c', polarity: 'positive', impact: 'strong' }];
-  return {
-    sessions: sessionTitles.map((title) => ({ sessionId: title, rating: 'Exemplary', evidence: strong })),
-    competency: { rating: 'Exemplary', attributes: [{ name: 'Communication', rating: 'Exemplary', evidence: strong }] },
-    disposition: { rating: 'Exemplary', attributes: [{ name: 'Curiosity', rating: 'Exemplary', evidence: strong }] },
-  };
+const ev = (impact, polarity = 'positive') => ({ detail: `${polarity} ${impact}`, polarity, impact });
+
+// Every component at the same evidence, so the total equals each component's score.
+function uniformEvaluation(evidence) {
+  const category = (key) => ({ components: INTERVIEW_COMPONENTS[key].map((c) => ({ name: c.name, evidence })) });
+  return { version: 2, competency: category('competency'), disposition: category('disposition') };
 }
 
-test('a final ended after one of four sessions scores the unfinished sessions as 0', () => {
+test('a component score is its net evidence points over the points the difficulty requires', () => {
+  const evaluation = uniformEvaluation([ev('strong'), ev('moderate')]); // +54
+  assert.equal(computeInterviewScore(evaluation, 3).score, 54); // needs 100
+  assert.equal(computeInterviewScore(evaluation, 1).score, 90); // needs 60
+  assert.equal(computeInterviewScore(evaluation, 5).score, Math.round((54 / 140) * 100)); // needs 140
+  assert.equal(computeInterviewScore(evaluation, 3).competency.components[0].level, 'Developing');
+  assert.equal(computeInterviewScore(uniformEvaluation([ev('strong'), ev('strong'), ev('strong')]), 3).competency.components[0].score, 100, 'capped at Exemplary');
+  assert.equal(interviewEvidenceRequired(9), 140);
+});
+
+test('negative evidence removes points and a component never drops below 0', () => {
+  assert.equal(computeInterviewScore(uniformEvaluation([ev('strong'), ev('moderate', 'negative')]), 3).score, 14);
+  const floor = computeInterviewScore(uniformEvaluation([ev('strong', 'negative')]), 3);
+  assert.equal(floor.score, 0);
+  assert.equal(floor.competency.components[0].net, -30);
+  assert.equal(floor.competency.components[0].level, 'Beginning');
+});
+
+test('missing components count as no evidence and the total is 60% competency + 40% disposition', () => {
+  const evaluation = {
+    competency: { components: [{ name: 'role knowledge', evidence: [ev('strong'), ev('strong'), ev('strong')] }] }, // 100, then 0, 0, 0
+    disposition: { components: [{ name: 'Curiosity', evidence: [ev('strong'), ev('strong'), ev('strong')] }, { name: 'Collaboration', evidence: [ev('strong'), ev('strong'), ev('strong')] }, { name: 'Demeanor', evidence: [ev('strong'), ev('strong'), ev('strong')] }] },
+  };
+  const scored = computeInterviewScore(evaluation, 3);
+  assert.deepEqual(scored.competency.components.map((c) => c.name), ['Role Knowledge', 'Problem Solving', 'Communication', 'Relevant Experience']);
+  assert.equal(scored.competency.score, 25);
+  assert.equal(scored.disposition.score, 100);
+  assert.equal(scored.score, 55);
+});
+
+test('an older evaluation (sessions + attributes + AI ratings) is re-scored from evidence alone', () => {
+  const legacy = {
+    sessions: [{ sessionId: 'Screen', rating: 'Exemplary', evidence: [ev('strong')] }],
+    competency: { rating: 'Exemplary', attributes: [{ name: 'Communication', rating: 'Exemplary', evidence: [ev('strong'), ev('strong'), ev('strong')] }, { name: 'Technical Depth', rating: 'Exemplary', evidence: [] }] },
+    disposition: { rating: 'Exemplary', attributes: [{ name: 'Curiosity', rating: 'Exemplary', evidence: [ev('strong'), ev('strong'), ev('strong')] }] },
+  };
+  const scored = computeInterviewScore(legacy, 3);
+  // Communication 100 of the four fixed components, plus the extra Technical Depth (0): 100 / 5.
+  assert.equal(scored.competency.score, 20);
+  assert.equal(Math.round(scored.disposition.score), 33);
+  assert.equal(scored.sessions, undefined);
+});
+
+test('a final ended after one of four sessions is scaled by the sessions completed', () => {
   const sessions = [
     { sessionId: 's0', title: 'Screen', state: 'completed', messages: [{ role: 'user', text: 'hi' }] },
     { sessionId: 's1', title: 'Technical', state: 'inProgress', messages: [] },
@@ -108,32 +150,81 @@ test('a final ended after one of four sessions scores the unfinished sessions as
   ];
   const run = { mode: 'final', sessions };
   const evaluated = sessionsForEvaluation(sessions, { includeInProgress: true });
-  const evaluation = strongEvaluation(['Screen']);
+  const evaluation = uniformEvaluation([ev('strong'), ev('strong'), ev('strong')]);
 
-  assert.equal(computeInterviewScore(evaluation, 3).score, 100, 'unstamped: averages only evaluated sessions');
+  assert.equal(computeInterviewScore(evaluation, 3).score, 100);
   const stamped = withInterviewCoverage(evaluation, run, evaluated);
   assert.deepEqual(stamped.coverage, { total: 4, notCompleted: ['Technical', 'Team', 'Hiring manager'] });
   const scored = computeInterviewScore(stamped, 3);
+  assert.equal(scored.coverageFactor, 0.25);
   assert.equal(scored.score, 25);
-  assert.equal(scored.sessions.attributes.length, 4);
-  assert.match(scored.sessions.summary, /1 of 4 interview sessions completed/);
-  assert.equal(summarizeInterviewRun({ ...run, evaluation: stamped }, 3).score, 25, 'mastery uses the penalized score');
-  assert.match(formatInterviewFeedbackForCanvas(stamped, 3), /Overall: 25\/100/, 'Canvas feedback uses the penalized score');
+  assert.equal(summarizeInterviewRun({ ...run, evaluation: stamped }, 3).score, 25, 'mastery uses the scaled score');
+  assert.match(formatInterviewFeedbackForCanvas(stamped, 3), /Score: 25\/100/);
+  assert.match(formatInterviewFeedbackForCanvas(stamped, 3), /Ended early: 1 of 4 sessions/);
   assert.deepEqual(interviewCompletionGap(run), { total: 4, unfinished: 3 });
 });
 
 test('withInterviewCoverage leaves practice runs and fully evaluated finals unstamped', () => {
   const sessions = [{ sessionId: 's0', title: 'Screen', state: 'completed' }, { sessionId: 's1', title: 'Team', state: 'pending' }];
-  const evaluation = strongEvaluation(['Screen']);
+  const evaluation = uniformEvaluation([ev('strong')]);
   assert.equal(withInterviewCoverage(evaluation, { mode: 'practice', sessions }, [sessions[0]]), evaluation);
   assert.equal(withInterviewCoverage({ ...evaluation, coverage: { total: 2, notCompleted: ['Team'] } }, { mode: 'final', sessions }, sessions).coverage, undefined);
   assert.equal(withInterviewCoverage(null, { mode: 'final', sessions }, []), null);
 });
 
-test('an evaluation that dropped an evaluated session still averages over every session', () => {
-  // e.g. the completion re-evaluation failed and the earlier evaluation (1 session) was kept
-  const stamped = { ...strongEvaluation(['Screen']), coverage: { total: 4, notCompleted: ['Team', 'Hiring manager'] } };
-  assert.equal(computeInterviewScore(stamped, 3).score, 25);
+test('How to improve: tips for components below Exemplary, weakest first, with their component and level', () => {
+  const comp = (name, evidence, tip) => ({ name, evidence, tip });
+  const evaluation = {
+    competency: { components: [
+      comp('Role Knowledge', [ev('strong'), ev('strong'), ev('strong')], 'Exemplary tip.'), // 100 → excluded
+      comp('Problem Solving', [ev('strong'), ev('moderate')], 'Talk through trade-offs.'), // 54
+      comp('Communication', [ev('strong'), ev('strong')], 'Lead with the answer.'), // 68
+      comp('Relevant Experience', [ev('light')], '  '), // blank tip → skipped
+    ] },
+    disposition: { components: [
+      comp('Curiosity', [ev('strong'), ev('strong'), ev('strong')], 'Keep asking.'), // 100 → excluded
+      comp('Collaboration', [ev('moderate')], 'Name who you worked with.'), // 20
+      comp('Demeanor', [], 'When challenged on the outage, you got defensive; pause and acknowledge the point first.'), // 0
+    ] },
+    actions: ['Legacy action that should be ignored.'],
+  };
+  const tips = interviewImprovementTips(evaluation, computeInterviewScore(evaluation, 3));
+  assert.deepEqual(tips.map((t) => t.component), ['Demeanor', 'Collaboration', 'Problem Solving', 'Communication']);
+  assert.equal(tips[0].level, 'Beginning');
+  assert.equal(interviewImprovementTips(evaluation, computeInterviewScore(evaluation, 3), 2).length, 2);
+  // Older evaluations without per-component tips fall back to their action list.
+  const legacy = { ...uniformEvaluation([ev('strong')]), actions: ['Prepare two STAR stories.', ' '] };
+  assert.deepEqual(interviewImprovementTips(legacy, computeInterviewScore(legacy, 3)), [{ component: null, level: null, tip: 'Prepare two STAR stories.' }]);
+  assert.deepEqual(interviewImprovementTips(null, null), []);
+});
+
+test('the Canvas comment carries exactly one score — the grade — plus summary, tips, levels, and concerns', () => {
+  const evaluation = {
+    ...uniformEvaluation([ev('strong')]),
+    summary: 'You explained your projects clearly.',
+    actions: ['Prepare two STAR stories.', ' ', 'Ask one question about the team.'],
+    concerns: [{ name: 'Asked to end the interview', severity: 'Major', description: 'Wanted to stop early.' }, { name: 'Odd', severity: 'Severe' }],
+  };
+  // The grade sent to Canvas wins over a recomputation (which once used the wrong difficulty).
+  const comment = formatInterviewFeedbackForCanvas(evaluation, 5, 71);
+  assert.equal(comment.match(/\/100/g).length, 1);
+  assert.match(comment, /\*\*Score: 71\/100 \(Proficient\)\*\*/);
+  assert.match(comment, /You explained your projects clearly\./);
+  assert.match(comment, /- Prepare two STAR stories\.\n- Ask one question about the team\./);
+  assert.match(comment, /\*\*Competency:\*\* Role Knowledge \(Emerging\), Problem Solving \(Emerging\)/);
+  assert.match(comment, /\*\*Disposition:\*\* Curiosity/);
+  assert.match(comment, /- Asked to end the interview \(Major\): Wanted to stop early\./);
+  assert.match(comment, /- Odd \(Minor\)/, 'unknown severities are normalized');
+  // Without a grade it computes the score at the given difficulty.
+  assert.match(formatInterviewFeedbackForCanvas(evaluation, 3), /Score: 34\/100/);
+  assert.equal(formatInterviewFeedbackForCanvas(null), '');
+});
+
+test('concerns never change the score', () => {
+  const evaluation = uniformEvaluation([ev('strong')]);
+  const withConcern = { ...evaluation, concerns: [{ name: 'Rude', severity: 'Major', description: 'x' }] };
+  assert.equal(computeInterviewScore(withConcern, 3).score, computeInterviewScore(evaluation, 3).score);
+  assert.deepEqual(readInterviewConcerns({ concerns: [null, { description: 'd' }] }), [{ name: 'Concern', severity: 'Minor', description: 'd' }]);
 });
 
 test('findOpenInterviewRun returns the one unfinished run, final first', () => {

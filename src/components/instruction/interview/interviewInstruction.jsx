@@ -12,7 +12,7 @@ import Spinner from '../../Spinner';
 import ConfirmDialog from '../../../hooks/confirmDialog.jsx';
 import FinalInstructionsDialog from './finalInstructionsDialog';
 import { generateId } from '../../../utils/utils';
-import { summarizeInterviewRun, selectInterviewRunToRestore, findOpenInterviewRun, sessionsForEvaluation, withInterviewCoverage, interviewCompletionGap } from './interviewScore';
+import { summarizeInterviewRun, summarizeRunPastes, selectInterviewRunToRestore, findOpenInterviewRun, sessionsForEvaluation, withInterviewCoverage, interviewCompletionGap } from './interviewScore';
 
 function formatRunDate(value) {
   if (!value) return '';
@@ -77,6 +77,9 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
   // interview evaluation. Independent of whether the staff member has a run of their own, but
   // hidden while observing (the staff member is already scoped to one learner then).
   const canReview = !isPreview && !isObserving && Boolean(user && courseId && user.isStaff?.(courseId));
+  // Staff (root/editor/mentor) see the paste summary on any evaluation they open — their own runs
+  // and a learner's while observing, practice or final. Learners never do.
+  const isStaffViewer = Boolean(user && courseId && user.isStaff?.(courseId));
   // Whether the review tab can hand off into observing a learner (needs the outlet-provided
   // starter; absent in preview / outside the classroom).
   const canObserveFromReview = canReview && typeof startObserveSession === 'function';
@@ -619,13 +622,12 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
                   <div>
                     <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Evaluation</div>
                     <div className="rounded border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 space-y-2">
-                      <p>Your performance is measured across three areas using evidence drawn from your interview conversations:</p>
+                      <p>Your performance is measured in two areas, using evidence drawn from your interview conversations:</p>
                       <ul className="space-y-1 list-disc list-inside text-xs text-gray-600">
-                        <li><strong>Interview sessions:</strong> how well you performed in each individual session.</li>
-                        <li><strong>Competency:</strong> domain knowledge, communication, problem solving, and technical depth.</li>
-                        <li><strong>Disposition:</strong> professional mindset, curiosity, and approach throughout.</li>
+                        <li><strong>Competency (60%):</strong> role knowledge, problem solving, communication, and relevant experience.</li>
+                        <li><strong>Disposition (40%):</strong> curiosity, collaboration, and demeanor.</li>
                       </ul>
-                      <p className="text-xs text-gray-600">Each area is rated on a five-point mastery continuum: Beginning, Emerging, Developing, Proficient, and Exemplary.</p>
+                      <p className="text-xs text-gray-600">Each piece of evidence adds or removes points, moving each component through Beginning, Emerging, Developing, Proficient, and Exemplary. Higher difficulty needs more evidence. Your evaluation also includes a summary and a list of actions to improve your next interview.</p>
                     </div>
                   </div>
                 </div>
@@ -704,6 +706,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
               difficulty={run.difficulty || params.difficulty}
               completedAt={run.completedAt}
               elapsedSeconds={run.completedAt && run.createdAt && run.completedAt >= run.createdAt ? Math.round((run.completedAt - run.createdAt) / 1000) : null}
+              pastes={isStaffViewer ? summarizeRunPastes(run) : null}
             />
           </div>
         );
@@ -808,7 +811,7 @@ export default function InterviewInstruction({ courseOps, learningSession, user,
         danger={Boolean(locked && completionGap.unfinished)}
         message={
           locked
-            ? `${completionGap.unfinished ? `You have not finished ${completionGap.unfinished} of the ${completionGap.total} interview sessions. Each unfinished session counts as 0, which will significantly lower your score. ` : ''}Are you sure you want to complete the final assessment? Your work will be scored and locked, and you will not be able to make further changes.`
+            ? `${completionGap.unfinished ? `You have not finished ${completionGap.unfinished} of the ${completionGap.total} interview sessions. Your score will be scaled by the sessions you completed, which will significantly lower it. ` : ''}Are you sure you want to complete the final assessment? Your work will be scored and locked, and you will not be able to make further changes.`
             : 'Are you sure you want to complete this practice assessment? A final evaluation will be generated for this run.'
         }
       />
