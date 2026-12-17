@@ -165,11 +165,24 @@ Rules:
 
 Respond ONLY with a single JSON object, no markdown fences around the JSON object itself, in this exact shape:
 { "percentCorrect": <integer 0-100>, "feedback": "<the full markdown feedback string>" }
-
-Escape newlines, quotes, and backslashes inside the feedback string so the response is valid JSON.`;
+`;
 }
 
-function parseGeminiJson(text) {
+// The model sometimes escapes the JSON string twice, leaving literal "\n" sequences in the
+// parsed feedback (it then renders as one run-on paragraph). Text with no real line breaks but
+// literal "\n" escapes is unescaped; well-formed text is untouched. Mirrors
+// src/utils/escapedMarkdown.js (the client applies it to feedback saved before this fix).
+export function unescapeDoubleEscapedText(text) {
+  const value = String(text ?? '');
+  if (value.includes('\n') || !/\\n/.test(value)) return value;
+  return value
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\\t/g, '\t')
+    .replace(/\\"/g, '"');
+}
+
+export function parseGeminiJson(text) {
   const raw = String(text || '').trim();
   if (!raw) return { ok: false, reason: 'empty_response', raw };
 
@@ -193,7 +206,7 @@ function parseGeminiJson(text) {
         return { ok: false, reason: 'percent_not_finite', raw, parsed: obj };
       }
       const percent = Math.max(0, Math.min(100, Math.round(percentNumber)));
-      const feedback = String(obj?.feedback || '').trim();
+      const feedback = unescapeDoubleEscapedText(String(obj?.feedback || '').trim());
       if (!feedback) return { ok: false, reason: 'feedback_empty', raw, parsed: obj };
       return { ok: true, percentCorrect: percent, feedback };
     } catch (error) {

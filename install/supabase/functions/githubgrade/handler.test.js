@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGithubGradeHandler, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_LISTED_OMITTED_FILES, buildGeminiPrompt, omittedFilesNotice, readGradeContext } from './handler.js';
+import { createGithubGradeHandler, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_LISTED_OMITTED_FILES, buildGeminiPrompt, omittedFilesNotice, readGradeContext, parseGeminiJson } from './handler.js';
 
 function createMockSupabase({ user }) {
   return {
@@ -305,4 +305,23 @@ test('omittedFilesNotice caps the listed paths but reports the full count', () =
   assert.match(notice, /…and 5 more/);
   assert.doesNotMatch(notice, new RegExp(`f${MAX_LISTED_OMITTED_FILES + 1}\\.js`));
   assert.equal(omittedFilesNotice([]), '');
+});
+
+test('parseGeminiJson restores line breaks when the model escaped the feedback twice', () => {
+  // The model wrote "\\n" inside the JSON string, so the parsed feedback held literal "\n" text.
+  const raw = JSON.stringify({ percentCorrect: 90, feedback: '#### Summary\\nGreat work.\\n\\n### Strengths\\n- Clear `README.md`' });
+  const grade = parseGeminiJson(raw);
+  assert.equal(grade.ok, true);
+  assert.equal(grade.feedback, '#### Summary\nGreat work.\n\n### Strengths\n- Clear `README.md`');
+});
+
+test('parseGeminiJson keeps well-formed feedback, including "\\n" inside code', () => {
+  const feedback = '#### Summary\nGood.\n\n```c\nprintf("done\\n");\n```';
+  const grade = parseGeminiJson(JSON.stringify({ percentCorrect: 80, feedback }));
+  assert.equal(grade.feedback, feedback);
+});
+
+test('githubgrade prompt no longer asks the model to escape newlines (that produced double escaping)', () => {
+  const prompt = buildGeminiPrompt({ title: 't', body: 'b', gradingCriteria: 'c', owner: 'o', repo: 'r', branch: 'main', files: [], filesSkipped: 0 });
+  assert.doesNotMatch(prompt, /Escape newlines/);
 });

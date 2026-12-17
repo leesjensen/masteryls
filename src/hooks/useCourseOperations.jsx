@@ -1,4 +1,5 @@
 import React from 'react';
+import { unescapeDoubleEscapedText } from '../utils/escapedMarkdown';
 import ReactDOMServer from 'react-dom/server';
 import { makeSimpleAiRequest, aiTopicGenerator, aiExamGenerator, aiEssayInteractionFeedbackGenerator, aiChoiceInteractionFeedbackGenerator, aiWebPageFeedbackGenerator, aiUrlFeedbackGenerator, aiFileInteractionFeedbackGenerator, aiDraScenarioGenerator, aiDraStakeholderResponseGenerator, aiDraEvaluationGenerator, aiDraCoachGenerator, aiInterviewScenarioGenerator, aiInterviewSessionResponseGenerator, aiInterviewEvaluationGenerator, aiInterviewCoachGenerator, aiInterviewJobDescriptionGenerator, aiLearnerFeedbackGenerator, aiTopicDescriptionGenerator } from '../ai/aiContentGenerator';
 import Course from '../course';
@@ -2058,7 +2059,7 @@ ${topicDescription || 'overview content placeholder'}`;
 
     const scheduleDueDates = await getScheduleDueDatesByTopicId(course, course.externalRefs?.canvasScheduleFileId || null).catch(() => ({}));
     const graceDaysLine = formatGraceDaysLine(calculateGraceDays(scheduleDueDates?.[topic.id], new Date()));
-    const feedbackMarkdown = [graceDaysLine, String(details?.feedback || '').trim()].filter(Boolean).join('\n\n');
+    const feedbackMarkdown = [graceDaysLine, unescapeDoubleEscapedText(String(details?.feedback || '').trim())].filter(Boolean).join('\n\n');
     const interactionFeedback = markdownToHtml(feedbackMarkdown);
     const submissionUrl = typeof details?.url === 'string' ? details.url.trim() : '';
     const autoGrade = details?.autoGrade === true;

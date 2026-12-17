@@ -1,4 +1,5 @@
 import React from 'react';
+import { unescapeDoubleEscapedText } from '../../../utils/escapedMarkdown';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkEmoji from 'remark-emoji';
@@ -54,7 +55,7 @@ export default function InteractionFeedback({ quizId, onSyncGrade = null, getSub
         </ul>
       )}
       <div className="markdown-body whitespace-normal">
-        <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]}>{details.feedback}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]}>{unescapeDoubleEscapedText(details.feedback)}</ReactMarkdown>
       </div>
       {canvasSubmittedAtLabel && <div className="mt-3 text-sm font-medium text-blue-900">Submitted to Gradebook on {canvasSubmittedAtLabel}</div>}
       {canSyncGrade && (

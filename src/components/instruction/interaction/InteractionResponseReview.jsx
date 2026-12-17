@@ -1,4 +1,5 @@
 import React from 'react';
+import { unescapeDoubleEscapedText } from '../../../utils/escapedMarkdown';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkEmoji from 'remark-emoji';
@@ -405,7 +406,7 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
                   {details.feedback && (
                     <div className="markdown-body mt-3 border-t border-indigo-100 pt-3 text-sm">
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Feedback</div>
-                      <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]}>{details.feedback}</ReactMarkdown>
+                      <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]}>{unescapeDoubleEscapedText(details.feedback)}</ReactMarkdown>
                     </div>
                   )}
                 </div>
