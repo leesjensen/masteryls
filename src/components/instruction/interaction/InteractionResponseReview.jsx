@@ -3,10 +3,12 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkEmoji from 'remark-emoji';
 import remarkGithubBlockquoteAlert from 'remark-github-blockquote-alert';
-import { RefreshCw } from 'lucide-react';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import { formatFileSize } from '../../../utils/utils';
-import TermFilterSelect from '../../TermFilterSelect';
 import useTermFilter from '../../../hooks/useTermFilter';
+import useLearnerReviewFilter from '../../../hooks/useLearnerReviewFilter';
+import LearnerReviewToolbar from '../../shared/LearnerReviewToolbar';
+import { learnerLabel as labelForLearner, filterRowsByLearnerQuery } from '../../../utils/learnerFilter';
 
 function parseChoiceLabels(body = '') {
   return body
@@ -102,7 +104,7 @@ function StatTile({ label, value, hint }) {
   );
 }
 
-function ChoiceResponseSummary({ attempts, interactionType, body, onRefresh, loading, termControl = null }) {
+function ChoiceResponseSummary({ attempts, interactionType, body }) {
   const summary = buildChoiceSummary({ attempts, interactionType, body });
   const denominator = Math.max(1, summary.totalLearners);
   const pct = (value) => Math.round((value / denominator) * 100);
@@ -110,18 +112,10 @@ function ChoiceResponseSummary({ attempts, interactionType, body, onRefresh, loa
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="font-semibold text-gray-900">Choice summary</div>
-          <div className="text-xs text-gray-500">
-            {summary.totalLearners} learner{summary.totalLearners === 1 ? '' : 's'} · first attempt
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          {termControl}
-          <button type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh responses" title="Refresh responses" className="inline-flex items-center justify-center rounded border border-gray-300 bg-white p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50">
-            <RefreshCw size={14} aria-hidden="true" />
-          </button>
+      <div className="mb-3">
+        <div className="font-semibold text-gray-900">Choice summary</div>
+        <div className="text-xs text-gray-500">
+          {summary.totalLearners} learner{summary.totalLearners === 1 ? '' : 's'} · first attempt
         </div>
       </div>
 
@@ -292,9 +286,16 @@ function ResponseText({ label, value }) {
   );
 }
 
-export default function InteractionResponseReview({ courseOps, courseId, topicId, interactionId, interactionType, body }) {
+// Staff-only panel under an interaction. Filters (shared with the interview All evaluations tab via
+// LearnerReviewToolbar): Term (default current term) and Learner (typed text keeps learners whose
+// name or email contains it). With no learner text, a choice interaction shows the first-attempt
+// summary; otherwise (and for every other type) it pages through each matching learner's latest
+// response. Observe drops into that learner on this topic. Responses reload each time the panel is opened.
+export default function InteractionResponseReview({ courseOps, courseId, topicId, interactionId, interactionType, body, canObserve = true }) {
   const user = courseOps?.user;
   const canReview = Boolean(user && user.isStaff?.(courseId));
+  const navigate = useNavigate();
+  const startObserveSession = useOutletContext()?.startObserveSession;
   const [isOpen, setIsOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState(null);
@@ -302,15 +303,12 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
   // Full attempt history (every quizSubmit), used for the choice summary's first-attempt stats.
   const [allAttempts, setAllAttempts] = React.useState([]);
   const [learnersById, setLearnersById] = React.useState(new Map());
-  const [selectedIndex, setSelectedIndex] = React.useState(0);
   const [hasLoaded, setHasLoaded] = React.useState(false);
 
-  // Term filter (default: current term). Loaded only for staff; applied client-side over the
-  // already-loaded responses/attempts, so switching terms never refetches.
+  // Term filter (default: current term) and learner filter, applied client-side over the loaded rows.
   const termFilter = useTermFilter({ courseOps, courseId, enabled: canReview });
-  const visibleResponses = React.useMemo(() => responses.filter((r) => termFilter.inTerm(r.userId)), [responses, termFilter.inTerm]);
-  const visibleAttempts = React.useMemo(() => allAttempts.filter((a) => termFilter.inTerm(a.userId)), [allAttempts, termFilter.inTerm]);
-  React.useEffect(() => { setSelectedIndex(0); }, [termFilter.termId, responses]);
+  const filter = useLearnerReviewFilter({ rows: responses, learnersById, termFilter });
+  const visibleAttempts = React.useMemo(() => filterRowsByLearnerQuery(allAttempts.filter((a) => termFilter.inTerm(a.userId)), filter.query, learnersById), [allAttempts, termFilter.inTerm, filter.query, learnersById]);
 
   if (!canReview) return null;
 
@@ -330,24 +328,13 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
     setLoading(true);
     setError(null);
     try {
-      const [attempts, learners] = await Promise.all([
-        fetchAllAttempts(),
-        typeof courseOps.service?.getEnrolledUsersForCourse === 'function' ? courseOps.service.getEnrolledUsersForCourse(courseId).catch(() => []) : Promise.resolve([]),
-      ]);
+      const [attempts, learners] = await Promise.all([fetchAllAttempts(), typeof courseOps.service?.getEnrolledUsersForCourse === 'function' ? courseOps.service.getEnrolledUsersForCourse(courseId).catch(() => []) : Promise.resolve([])]);
 
-      const latest = getLatestResponses(attempts);
       const userMap = new Map((learners || []).map((learner) => [learner.id, learner]));
-      latest.sort((a, b) => {
-        const aLearner = userMap.get(a.userId);
-        const bLearner = userMap.get(b.userId);
-        const aLabel = aLearner?.name || aLearner?.email || a.userId;
-        const bLabel = bLearner?.name || bLearner?.email || b.userId;
-        return String(aLabel).localeCompare(String(bLabel));
-      });
+      const latest = getLatestResponses(attempts).sort((a, b) => labelForLearner(a.userId, userMap).localeCompare(labelForLearner(b.userId, userMap)));
       setAllAttempts(attempts);
       setResponses(latest);
       setLearnersById(userMap);
-      setSelectedIndex(0);
       setHasLoaded(true);
     } catch (loadError) {
       setError(loadError?.message || 'Unable to load learner responses.');
@@ -361,72 +348,68 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
       setIsOpen(false);
       return;
     }
-
     setIsOpen(true);
-    if (!hasLoaded) await loadResponses();
+    await loadResponses();
   }
 
-  const safeIndex = Math.min(selectedIndex, Math.max(0, visibleResponses.length - 1));
-  const currentResponse = visibleResponses[safeIndex];
+  const currentResponse = filter.current;
   const currentLearner = currentResponse ? learnersById.get(currentResponse.userId) : null;
-  const learnerLabel = currentLearner?.name || currentLearner?.email || currentResponse?.userId || 'Unknown learner';
+  const learnerLabel = currentResponse ? labelForLearner(currentResponse.userId, learnersById) : '';
   const details = currentResponse?.details || {};
   const score = Number(details.percentCorrect);
   const isChoice = isChoiceSummaryType(interactionType || allAttempts[0]?.details?.type);
-  const showChoiceSummary = isChoice && visibleAttempts.length > 0;
-  const nothingVisible = isChoice ? visibleAttempts.length === 0 : visibleResponses.length === 0;
+  const showChoiceSummary = isChoice && !filter.isFiltering && visibleAttempts.length > 0;
+  const nothingVisible = showChoiceSummary ? false : !currentResponse;
   // Distinguish "nothing at all" from "nothing in this term" so the empty message is honest.
   const scopedOut = nothingVisible && responses.length > 0 && Boolean(termFilter.termId);
-  const termControl = <TermFilterSelect terms={termFilter.terms} termId={termFilter.termId} onChange={termFilter.setTermId} />;
+  const emptyMessage = filter.isFiltering && filter.termRows.length > 0 ? 'No matching learners.' : scopedOut ? 'No learner responses in this term yet.' : 'No learner responses yet.';
+  const canObserveLearner = canObserve && typeof startObserveSession === 'function' && Boolean(currentResponse) && !showChoiceSummary;
+  const toolbar = <LearnerReviewToolbar termFilter={termFilter} learnerQuery={filter.query} onLearnerQueryChange={filter.setQuery} onObserve={canObserveLearner ? observeCurrentLearner : null} index={filter.index} count={filter.filtered.length} showPaging={!showChoiceSummary} onPrev={filter.prev} onNext={filter.next} />;
+
+  function observeCurrentLearner() {
+    if (!currentResponse) return;
+    startObserveSession({ courseId, learnerId: currentResponse.userId, learnerName: learnerLabel, learnerEmail: currentLearner?.email || '' });
+    navigate(`/course/${courseId}/topic/${topicId}`);
+  }
 
   return (
     <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/50">
       <button type="button" aria-expanded={isOpen} onClick={(event) => { event.stopPropagation(); toggleResponses(); }} className="w-full px-3 py-2 text-left text-sm font-semibold text-indigo-900 hover:bg-indigo-100">
-        {isOpen ? 'Hide learner responses' : hasLoaded ? `Show learner responses (${visibleResponses.length})` : 'Show learner responses'}
+        {isOpen ? 'Hide learner responses' : hasLoaded ? `Show learner responses (${filter.termRows.length})` : 'Show learner responses'}
       </button>
 
       {isOpen && (
         <div className="border-t border-indigo-200 px-3 pb-3 pt-2" onClick={(event) => event.stopPropagation()}>
           {loading && <div className="py-3 text-sm text-gray-600">Loading learner responses…</div>}
           {!loading && error && <div className="py-3 text-sm text-red-700">{error}</div>}
-          {!loading && !error && nothingVisible && (
-            <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm text-gray-600">
-              <span>{scopedOut ? 'No learner responses in this term yet.' : 'No learner responses yet.'}</span>
-              {termFilter.hasTerms && termControl}
-            </div>
-          )}
-          {!loading && !error && showChoiceSummary && <ChoiceResponseSummary attempts={visibleAttempts} interactionType={interactionType} body={body} onRefresh={loadResponses} loading={loading} termControl={termControl} />}
-          {!loading && !error && !showChoiceSummary && currentResponse && (
-            <div>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          {!loading && !error && (
+            <>
+              {/* The filter bar stays in one place above the content, whatever the filter matches. */}
+              <div className="mb-3 flex justify-end">{toolbar}</div>
+              {nothingVisible && <div className="py-2 text-sm text-gray-600">{emptyMessage}</div>}
+              {showChoiceSummary && <ChoiceResponseSummary attempts={visibleAttempts} interactionType={interactionType} body={body} />}
+              {!showChoiceSummary && currentResponse && (
                 <div>
-                  <div className="flex items-center gap-2">
-                    <div className="font-semibold text-gray-900">{learnerLabel}</div>
+                  <div className="mb-3">
+                    <div data-testid="review-learner-name" className="font-semibold text-gray-900">
+                      {learnerLabel}
+                    </div>
+                    {currentLearner?.email && currentLearner.email !== learnerLabel && <div className="text-xs text-gray-500">{currentLearner.email}</div>}
+                    <div className="text-xs text-gray-500">Submitted {new Date(currentResponse.createdAt).toLocaleString()}</div>
                   </div>
-                  {currentLearner?.email && currentLearner.email !== learnerLabel && <div className="text-xs text-gray-500">{currentLearner.email}</div>}
-                  <div className="text-xs text-gray-500">Submitted {new Date(currentResponse.createdAt).toLocaleString()}</div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {termControl}
-                  <button type="button" onClick={loadResponses} disabled={loading} aria-label="Refresh responses" title="Refresh responses" className="inline-flex items-center justify-center rounded border border-gray-300 bg-white p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50">
-                    <RefreshCw size={14} aria-hidden="true" />
-                  </button>
-                  <button type="button" onClick={() => setSelectedIndex(() => Math.max(0, safeIndex - 1))} disabled={safeIndex === 0} className="rounded border border-gray-300 bg-white px-2 py-1 text-xs hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50">Previous</button>
-                  <span className="text-xs tabular-nums text-gray-600">{safeIndex + 1} of {visibleResponses.length}</span>
-                  <button type="button" onClick={() => setSelectedIndex(() => Math.min(visibleResponses.length - 1, safeIndex + 1))} disabled={safeIndex === visibleResponses.length - 1} className="rounded border border-gray-300 bg-white px-2 py-1 text-xs hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50">Next</button>
-                </div>
-              </div>
 
-              <ResponseDetails response={currentResponse} interactionType={interactionType} body={body} getSubmissionFileUrl={courseOps.getSubmissionFileUrl} />
+                  <ResponseDetails response={currentResponse} interactionType={interactionType} body={body} getSubmissionFileUrl={courseOps.getSubmissionFileUrl} />
 
-              {Number.isFinite(score) && <div className="mt-3 text-sm font-medium text-gray-700">Score: {score}%</div>}
-              {details.feedback && (
-                <div className="markdown-body mt-3 border-t border-indigo-100 pt-3 text-sm">
-                  <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Feedback</div>
-                  <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]}>{details.feedback}</ReactMarkdown>
+                  {Number.isFinite(score) && <div className="mt-3 text-sm font-medium text-gray-700">Score: {score}%</div>}
+                  {details.feedback && (
+                    <div className="markdown-body mt-3 border-t border-indigo-100 pt-3 text-sm">
+                      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Feedback</div>
+                      <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]}>{details.feedback}</ReactMarkdown>
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
       )}

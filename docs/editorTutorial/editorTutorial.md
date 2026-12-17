@@ -278,6 +278,33 @@ Additional examples:
 - `title` (string): label shown above interaction.
 - `type` (string): interaction type selector.
 
+### Interaction types at a glance
+
+Every submission is recorded in the learner's progress history. Types marked **AI** return a percent and written feedback from the AI, guided by the interaction's `gradingCriteria`.
+
+| Type | What the learner does | How it's scored | Feedback | Notes |
+|---|---|---|---|---|
+| `multiple-choice` | Picks one answer | Automatic: right minus wrong picks, divided by the number of right answers | Your feedback for each choice; the AI writes it when you didn't | The only types with fixed correct answers |
+| `multiple-select` | Picks several answers | Same formula as multiple choice | Same | Same component as multiple choice |
+| `essay` | Writes free text | **AI** percent | **AI**, using your criteria, the text above the interaction in the topic, and the learner's previous attempt | The main open-ended writing type |
+| `prompt` | Writes a prompt or response | **Not graded** | The AI answers what the learner wrote | Practice with AI; adds no mastery value |
+| `teaching` | Teaches an AI "student" in a chat | **AI** understanding score from the end of the conversation | The AI student's replies | The AI student asks questions and never answers them itself |
+| `file-submission` | Uploads one or more files | **AI** percent; 100% with no criteria | **AI** | Staff can open the uploaded files in the response review |
+| `url-submission` | Submits a link | Optional link check, then an **AI** grade of the page | **AI**; adds a note when a long page was only partly read | Set `validateUrl` to check the link works |
+| `github-submission` | Submits a GitHub repository link | **AI** grade of the repository's code | **AI**; names any files skipped because of size | |
+| `ai-web-page` | Has the AI write HTML from a prompt, edits it, then submits | **AI** percent; 100% with no criteria | **AI** | Can only be resubmitted after the HTML changes |
+| `survey` | Picks options; several with `multipleSelect` | **Not graded** | "Submission recorded" | Staff see a summary of all answers |
+| `likert` | Rates several statements on a scale | Percent of statements answered, not what was chosen | A "received" message with the date | Measures completion |
+| `web-page` | Interacts with embedded HTML, written inline or loaded from a file | **No submission** | None | Records nothing |
+
+Three topic types are whole-topic assessments rather than embedded interactions:
+
+| Topic type | What it is |
+|---|---|
+| `exam` | A timed set of interactions with Not started, In progress, and Completed states; per-question feedback isn't shown during the exam |
+| `dra` | Disciplinary-reasoning assessment: a staged investigation with an AI chat and notes for each stage, scored on completion; practice and final modes |
+| `interview` | An AI mock interview over one or more sessions, scored on Competency and Disposition; practice and final modes |
+
 ### 7.1 Multiple choice
 
 What it does: Presents a single-answer objective question and awards score based on the selected option versus the defined correct option.
@@ -670,7 +697,9 @@ Pulse archives are available from the MasteryView **Pulses** tab for course or s
 
 ## 12) Observe Mode (Root/Editor as Learner)
 
-Start from Mastery View:
+Start from Mastery View, or from a learner shown under an interaction's **Show learner responses** panel or an interview's **All evaluations** tab (the eye icon). Both of those panels can be filtered by **Term** and by **Learner** (type part of a name or email).
+
+From Mastery View:
 
 <img src="observeMode.png" width="600" />
 

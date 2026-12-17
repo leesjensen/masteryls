@@ -57,7 +57,7 @@ function InteractionCard({ meta, body, courseOps, courseId, topicId, controlJsx,
             {renderedControl}
           </fieldset>
           {instructionState !== 'exam' && meta.type !== 'survey' && meta.type !== 'likert' && <InteractionFeedback quizId={meta.id} onSyncGrade={onSyncGrade} getSubmissionFileUrl={getSubmissionFileUrl} isCourseLinkedToGradebook={isCourseLinkedToGradebook} canSubmitToGradebook={canSubmitToCanvasGradebook && !isInteractionReadOnly} />}
-          <InteractionResponseReview courseOps={courseOps} courseId={courseId} topicId={topicId} interactionId={meta.id} interactionType={meta.type} body={body} />
+          <InteractionResponseReview courseOps={courseOps} courseId={courseId} topicId={topicId} interactionId={meta.id} interactionType={meta.type} body={body} canObserve={!isObserveReadOnly} />
         </>
       )}
     </div>

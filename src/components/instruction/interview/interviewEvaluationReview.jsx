@@ -1,8 +1,10 @@
 import React from 'react';
-import { RefreshCw, ChevronLeft, ChevronRight, Eye } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import InterviewEvaluation from './interviewEvaluation';
 import Spinner from '../../Spinner';
-import TermFilterSelect from '../../TermFilterSelect';
+import LearnerReviewToolbar from '../../shared/LearnerReviewToolbar';
+import useLearnerReviewFilter from '../../../hooks/useLearnerReviewFilter';
+import { learnerLabel } from '../../../utils/learnerFilter';
 import useTermFilter from '../../../hooks/useTermFilter';
 import { latestFinalInterviewEvaluations, sortEvaluationsByLearner } from '../../../utils/interviewReview';
 import PasteChip from './pasteChip';
@@ -12,13 +14,12 @@ import PasteChip from './pasteChip';
 // `progress` log (interviewUpdate rows already carry the full evaluation), joined to the
 // course roster for names — no extra storage reads and no schema change (the dra-state read
 // RLS and progress read RLS already admit course staff). Results can be filtered by term
-// (default: the current term), scoping to the learners whose section belongs to that term.
+// (default: the current term) and by learner, with the shared LearnerReviewToolbar.
 export default function InterviewEvaluationReview({ courseOps, courseId, topicId, difficulty = 3, onObserve = null }) {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(null);
   const [evaluations, setEvaluations] = React.useState([]);
   const [learnersById, setLearnersById] = React.useState(new Map());
-  const [index, setIndex] = React.useState(0);
 
   const termFilter = useTermFilter({ courseOps, courseId });
 
@@ -38,15 +39,11 @@ export default function InterviewEvaluationReview({ courseOps, courseId, topicId
     setLoading(true);
     setError(null);
     try {
-      const [rows, learners] = await Promise.all([
-        fetchAllInterviewRows(),
-        typeof courseOps.service?.getEnrolledUsersForCourse === 'function' ? courseOps.service.getEnrolledUsersForCourse(courseId).catch(() => []) : Promise.resolve([]),
-      ]);
+      const [rows, learners] = await Promise.all([fetchAllInterviewRows(), typeof courseOps.service?.getEnrolledUsersForCourse === 'function' ? courseOps.service.getEnrolledUsersForCourse(courseId).catch(() => []) : Promise.resolve([])]);
       const userMap = new Map((learners || []).map((learner) => [learner.id, learner]));
       const sorted = sortEvaluationsByLearner(latestFinalInterviewEvaluations(rows), userMap);
       setLearnersById(userMap);
       setEvaluations(sorted);
-      setIndex(0);
     } catch (loadError) {
       setError(loadError?.message || 'Unable to load interview evaluations.');
     } finally {
@@ -59,12 +56,8 @@ export default function InterviewEvaluationReview({ courseOps, courseId, topicId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courseId, topicId]);
 
-  // Apply the term filter client-side (no refetch). Reset the cursor whenever the visible set
-  // could change (term switch or reload) so navigation never points past the end.
-  const visible = React.useMemo(() => evaluations.filter((e) => termFilter.inTerm(e.userId)), [evaluations, termFilter.inTerm]);
-  React.useEffect(() => { setIndex(0); }, [termFilter.termId, evaluations]);
-
-  const termControl = <TermFilterSelect terms={termFilter.terms} termId={termFilter.termId} onChange={termFilter.setTermId} />;
+  // Term (default current) then Learner filters, applied client-side over the loaded rows.
+  const filter = useLearnerReviewFilter({ rows: evaluations, learnersById, termFilter });
 
   if (loading) {
     return (
@@ -85,63 +78,34 @@ export default function InterviewEvaluationReview({ courseOps, courseId, topicId
     );
   }
 
-  if (visible.length === 0) {
-    const scoped = Boolean(termFilter.termId) && evaluations.length > 0;
-    return (
-      <div className="not-prose mt-4 flex flex-wrap items-center justify-between gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-3 text-sm text-gray-600">
-        <span>{scoped ? 'No learner in this term has completed the final interview yet.' : 'No learner has completed the final interview yet.'}</span>
-        <div className="flex items-center gap-2">
-          {termControl}
-          <button type="button" onClick={load} aria-label="Refresh evaluations" title="Refresh evaluations" className="inline-flex items-center justify-center rounded border border-gray-300 bg-white p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900">
-            <RefreshCw size={14} />
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const current = filter.current;
+  const learner = current ? learnersById.get(current.userId) : null;
+  const learnerName = current ? learnerLabel(current.userId, learnersById) : '';
+  const showEmail = learner?.email && learner.email !== learnerName;
+  const toolbar = <LearnerReviewToolbar termFilter={termFilter} learnerQuery={filter.query} onLearnerQueryChange={filter.setQuery} onObserve={current && typeof onObserve === 'function' ? () => onObserve({ learnerId: current.userId, learnerName, learnerEmail: learner?.email || '' }) : null} index={filter.index} count={filter.filtered.length} onPrev={filter.prev} onNext={filter.next} />;
 
-  const safeIndex = Math.min(index, visible.length - 1);
-  const current = visible[safeIndex];
-  const learner = learnersById.get(current.userId);
-  const learnerLabel = learner?.name || learner?.email || current.userId;
-  const showEmail = learner?.email && learner.email !== learnerLabel;
+  const emptyMessage = filter.isFiltering && filter.termRows.length > 0 ? 'No matching learners.' : Boolean(termFilter.termId) && evaluations.length > 0 ? 'No learner in this term has completed the final interview yet.' : 'No learner has completed the final interview yet.';
 
+  // The filter bar stays in one place above the learner, whatever the filter matches.
   return (
     <div className="not-prose mt-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2">
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-gray-900">{learnerLabel}</div>
-          <div className="text-xs text-gray-500">
-            {showEmail ? learner.email : 'Final interview'}
+      <div className="mb-3 flex justify-end">{toolbar}</div>
+      {current ? (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2">
+            <div className="min-w-0">
+              <div data-testid="review-learner-name" className="truncate text-sm font-semibold text-gray-900">
+                {learnerName}
+              </div>
+              <div className="text-xs text-gray-500">{showEmail ? learner.email : 'Final interview'}</div>
+            </div>
+            <PasteChip pasteCount={current.pasteCount} pastedWords={current.pastedWords} responseWords={current.responseWords} />
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <PasteChip pasteCount={current.pasteCount} pastedWords={current.pastedWords} responseWords={current.responseWords} />
-          {termControl}
-          {typeof onObserve === 'function' && (
-            <button
-              type="button"
-              onClick={() => onObserve({ learnerId: current.userId, learnerName: learner?.name || learner?.email || current.userId, learnerEmail: learner?.email || '' })}
-              title="Observe this learner's full interview"
-              className="inline-flex items-center gap-1 rounded border border-blue-300 bg-white px-2 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
-            >
-              <Eye size={14} /> Observe
-            </button>
-          )}
-          <button type="button" onClick={load} aria-label="Refresh evaluations" title="Refresh evaluations" className="inline-flex items-center justify-center rounded border border-gray-300 bg-white p-1.5 text-gray-600 hover:bg-gray-100 hover:text-gray-900">
-            <RefreshCw size={14} />
-          </button>
-          <button type="button" onClick={() => setIndex((i) => Math.max(0, i - 1))} disabled={safeIndex === 0} aria-label="Previous learner" className="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50">
-            <ChevronLeft size={14} /> Prev
-          </button>
-          <span className="whitespace-nowrap text-xs tabular-nums text-gray-600">{safeIndex + 1} of {visible.length}</span>
-          <button type="button" onClick={() => setIndex((i) => Math.min(visible.length - 1, i + 1))} disabled={safeIndex >= visible.length - 1} aria-label="Next learner" className="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50">
-            Next <ChevronRight size={14} />
-          </button>
-        </div>
-      </div>
-
-      <InterviewEvaluation evaluation={current.evaluation} difficulty={current.difficulty ?? difficulty} completedAt={current.createdAt} elapsedSeconds={current.elapsedSeconds} />
+          <InterviewEvaluation evaluation={current.evaluation} difficulty={current.difficulty ?? difficulty} completedAt={current.createdAt} elapsedSeconds={current.elapsedSeconds} />
+        </>
+      ) : (
+        <div className="rounded border border-gray-200 bg-gray-50 px-3 py-3 text-sm text-gray-600">{emptyMessage}</div>
+      )}
     </div>
   );
 }

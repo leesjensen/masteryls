@@ -116,7 +116,8 @@ Choose an answer
   });
 
   await page.context().route(/.*supabase.co\/rest\/v1\/user(\?.+)?/, async (route: any) => {
-    if (route.request().method() !== 'GET') {
+    // Only the roster lookup (id=in.(...)); the signed-in user's own lookup keeps the default mock.
+    if (route.request().method() !== 'GET' || !(new URL(route.request().url()).searchParams.get('id') || '').startsWith('in.')) {
       await route.fallback();
       return;
     }
@@ -175,19 +176,42 @@ Choose an answer
   await expect(interaction.getByText('2 of 2')).toBeVisible(); // both reach correct
   await expect(interaction.getByText('1.5')).toBeVisible(); // 3 attempts / 2 learners
 
-  await expect(interaction.getByRole('button', { name: 'Next' })).toHaveCount(0);
-  await expect(interaction.getByText('Bud', { exact: true })).toHaveCount(0);
+  // With no learner filter: the summary only, with no paging, Observe, or refresh button.
+  await expect(interaction.getByRole('button', { name: 'Next learner' })).toHaveCount(0);
+  await expect(interaction.getByRole('button', { name: 'Observe' })).toHaveCount(0);
+  await expect(interaction.getByRole('button', { name: 'Refresh responses' })).toHaveCount(0);
 
-  await interaction.getByRole('button', { name: 'Refresh responses' }).click();
+  // Typing part of a name or email keeps the matching learners and pages through their latest responses.
+  const learnerFilter = interaction.getByRole('searchbox', { name: 'Filter by learner' });
+  await learnerFilter.fill('BU'); // case-insensitive; matches Bud by name (and Sally's email, sally@bud.com)
+  await expect(interaction.getByText('Choice summary')).toHaveCount(0);
+  await expect(interaction.getByText('1 of 2')).toBeVisible();
+  await learnerFilter.fill('bud@');
+  await expect(interaction.getByTestId('review-learner-name')).toHaveText('Bud');
+  await expect(interaction.getByText('1 of 1')).toBeVisible();
+  await expect(interaction.getByText('Score: 100%')).toBeVisible(); // his latest attempt, not the first
+  await expect(interaction.getByRole('button', { name: 'Observe' })).toBeVisible();
+
+  // No match keeps the same controls (and focus) and shows 0 of 0.
+  await learnerFilter.fill('zzz');
+  await expect(interaction.getByText('No matching learners.')).toBeVisible();
+  await expect(interaction.getByText('0 of 0')).toBeVisible();
+  await expect(learnerFilter).toBeFocused();
+  await learnerFilter.fill('');
+  await expect(interaction.getByText('Choice summary')).toBeVisible();
+
+  // Reopening the panel reloads the responses (this replaced the refresh button).
+  await interaction.getByRole('button', { name: 'Hide learner responses' }).click();
+  await expect(interaction.getByRole('button', { name: 'Show learner responses (2)' })).toBeVisible();
+  await expect(interaction.getByText('Choice summary')).toHaveCount(0);
+  await interaction.getByRole('button', { name: 'Show learner responses (2)' }).click();
   await expect.poll(() => responseFetches).toBe(2);
   await expect(interaction.getByText('Choice summary')).toBeVisible();
 
-  await interaction.getByRole('button', { name: 'Hide learner responses' }).click();
-  await expect(interaction.getByRole('button', { name: 'Show learner responses (2)' })).toBeVisible();
-  await expect(interaction.getByText('Sally', { exact: true })).toHaveCount(0);
-
-  await interaction.getByRole('button', { name: 'Show learner responses (2)' }).click();
-  await expect(interaction.getByText('Choice summary')).toBeVisible();
+  // Observe drops into the shown learner on this topic.
+  await interaction.getByRole('searchbox', { name: 'Filter by learner' }).fill('sally');
+  await interaction.getByRole('button', { name: 'Observe' }).click();
+  await expect(page.getByText(/Observe mode is active for/)).toBeVisible();
 });
 
 test('interaction multiple choice is disabled when not logged in', async ({ page }) => {

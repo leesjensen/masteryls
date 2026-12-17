@@ -553,7 +553,7 @@ test('interview: a staff member can page through every learner\'s final evaluati
 
   // First learner (Bud) shows, with navigation reflecting two learners.
   await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
-  await expect(page.getByText('Bud', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('review-learner-name')).toHaveText('Bud');
   await expect(page.getByText('1 of 2')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Previous learner' })).toBeDisabled();
   // Staff-only paste count: Bud's final recorded 2 pastes.
@@ -567,7 +567,7 @@ test('interview: a staff member can page through every learner\'s final evaluati
   await expect(page.getByText('2 of 2')).toBeVisible();
   // Sally's legacy row has no recorded or derivable start → completion shown, no total time.
   await expect(page.getByTestId('interview-evaluation-completion')).not.toContainText('Total time');
-  await expect(page.getByText('Sally', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('review-learner-name')).toHaveText('Sally');
   await expect(page.getByRole('button', { name: 'Next learner' })).toBeDisabled();
   // Sally's row predates the field → no paste chip shown.
   await expect(page.getByText('pastes')).toHaveCount(0);
@@ -575,7 +575,7 @@ test('interview: a staff member can page through every learner\'s final evaluati
   // Previous returns to the first learner.
   await page.getByRole('button', { name: 'Previous learner' }).click();
   await expect(page.getByText('1 of 2')).toBeVisible();
-  await expect(page.getByText('Bud', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('review-learner-name')).toHaveText('Bud');
 });
 
 test('interview: Observe from the evaluation review drops into that learner and hides the review tab', async ({ page }) => {
@@ -590,7 +590,7 @@ test('interview: Observe from the evaluation review drops into that learner and 
 
   // Move to Sally, then observe her from the review affordance.
   await page.getByRole('button', { name: 'Next learner' }).click();
-  await expect(page.getByText('Sally', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('review-learner-name')).toHaveText('Sally');
   await page.getByRole('button', { name: 'Observe' }).click();
 
   // The classroom enters observe mode for that learner, and the staff-only review tab is
@@ -619,8 +619,8 @@ test('interview: the evaluation review filters by term, defaulting to the curren
   // Default is the current term (Fall) → only Bud (enrolled in Fall) is shown.
   const termSelect = page.getByRole('combobox', { name: 'Filter by term' });
   await expect(termSelect).toHaveValue('term-fall');
+  await expect(page.getByTestId('review-learner-name')).toHaveText('Bud');
   await expect(page.getByText('1 of 1')).toBeVisible();
-  await expect(page.getByText('Bud', { exact: true })).toBeVisible();
 
   // All terms → both learners.
   await termSelect.selectOption('');
@@ -628,8 +628,38 @@ test('interview: the evaluation review filters by term, defaulting to the curren
 
   // Winter term → only Sally.
   await termSelect.selectOption('term-winter');
+  await expect(page.getByTestId('review-learner-name')).toHaveText('Sally');
   await expect(page.getByText('1 of 1')).toBeVisible();
-  await expect(page.getByText('Sally', { exact: true })).toBeVisible();
+});
+
+test('interview: the evaluation review filters by learner', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: true }));
+  installInterviewGemini(page);
+  installFinalEvaluationRows(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'All evaluations' }).click();
+  await expect(page.getByText('1 of 2')).toBeVisible();
+
+  // Typing part of a name or email keeps only matching learners; there is no refresh button.
+  const learnerFilter = page.getByRole('searchbox', { name: 'Filter by learner' });
+  await learnerFilter.fill('sal');
+  await expect(page.getByTestId('review-learner-name')).toHaveText('Sally');
+  await expect(page.getByText('1 of 1')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Observe' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh evaluations' })).toHaveCount(0);
+
+  // No match keeps the filter bar in place (focus stays in the box) and shows 0 of 0.
+  await learnerFilter.fill('nobody');
+  await expect(page.getByText('No matching learners.')).toBeVisible();
+  await expect(page.getByText('0 of 0')).toBeVisible();
+  await expect(learnerFilter).toBeFocused();
+
+  // Clearing the filter pages through both again.
+  await learnerFilter.fill('');
+  await expect(page.getByText('1 of 2')).toBeVisible();
 });
 
 test('interview: Enter adds a line instead of sending; Send or Ctrl/Cmd+Enter sends', async ({ page }) => {
