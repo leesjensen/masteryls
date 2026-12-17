@@ -235,7 +235,7 @@ test('interview final ended after the first session warns first and scales the s
   await expect(page.getByText('Tell me about yourself.')).toBeVisible();
   const responseBox = page.getByPlaceholder('Type your response…');
   await responseBox.fill('I build backend services.');
-  await responseBox.press('Enter');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('I build backend services.')).toBeVisible();
 
   // Leaving after the first session warns that the score will be scaled down.
@@ -368,7 +368,7 @@ test('interview: when the interviewer closes the last session the learner goes s
   await expect(page.getByText('Tell me about yourself.')).toBeVisible();
   const responseBox = page.getByPlaceholder('Type your response…');
   await responseBox.fill('I build backend services.');
-  await responseBox.press('Enter');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
 
   // No "Interview complete" page in between: the Evaluation tab opens on its own.
   await expect(page.getByText('Evaluation Snapshot')).toBeVisible();
@@ -389,7 +389,7 @@ async function completePracticeWithPaste(page: any) {
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   });
   await responseBox.fill('I build backend services and APIs');
-  await responseBox.press('Enter');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('I build backend services and APIs')).toBeVisible();
   await page.getByRole('button', { name: 'Complete assessment' }).click();
   await page.getByRole('button', { name: 'Complete', exact: true }).click();
@@ -632,6 +632,30 @@ test('interview: the evaluation review filters by term, defaulting to the curren
   await expect(page.getByText('Sally', { exact: true })).toBeVisible();
 });
 
+test('interview: Enter adds a line instead of sending; Send or Ctrl/Cmd+Enter sends', async ({ page }) => {
+  await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
+  installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: false }));
+  installInterviewGemini(page);
+
+  await navigateToCourse(page);
+  await page.getByText('Mock Interview').click();
+  await page.getByRole('button', { name: 'Start practice interview' }).click();
+  await page.getByRole('button', { name: 'Interview', exact: true }).click();
+  await expect(page.getByText('Tell me about yourself.')).toBeVisible();
+
+  const responseBox = page.getByPlaceholder('Type your response…');
+  await responseBox.fill('First line');
+  await responseBox.press('Enter');
+  await responseBox.pressSequentially('second line');
+  // The regression: a stray Enter sent a half-written answer (and could finish the session).
+  // Sending clears the box, so the text still being there means nothing was sent.
+  await expect(responseBox).toHaveValue('First line\nsecond line');
+
+  await responseBox.press('ControlOrMeta+Enter');
+  await expect(responseBox).toHaveValue('');
+  await expect(page.getByText(/First line\s*second line/)).toBeVisible();
+});
+
 test('interview: an unsent response survives switching tabs and is cleared once sent', async ({ page }) => {
   await initBasicCourse({ page, courseJsonOverride: plainCourseOverride() });
   installInterviewRoutes(page, interviewMarkdown({ practiceMode: true, finalMode: false }));
@@ -667,7 +691,7 @@ test('interview: an unsent response survives switching tabs and is cleared once 
   expect(storedTally).toEqual([[1, 3]]);
 
   await responseBox.fill('I build backend services and APIs.');
-  await responseBox.press('Enter');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('I build backend services and APIs.')).toBeVisible();
   await expect(responseBox).toHaveValue('');
   await expect.poll(storedDraft).toEqual([]);
@@ -796,7 +820,7 @@ test('interview: a failed save keeps the conversation on screen, warns, and save
   store.offline = true;
   const responseBox = page.getByPlaceholder('Type your response…');
   await responseBox.fill('I build backend services.');
-  await responseBox.press('Enter');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
 
   // The regression: the interviewer's reply was generated but never shown, with no warning.
   await expect(page.getByText('Tell me about yourself.')).toHaveCount(2);

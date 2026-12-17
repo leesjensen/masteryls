@@ -345,6 +345,7 @@ export default function InterviewWorkspace({ courseOps, learningSession, user, p
           sending={sending || openingPending}
           readOnly={isViewingPast || isCurrentSessionDone}
           placeholder="Type your response…"
+          sendOnEnter={false}
           emptyText="The interview is starting…"
           footer={chatFooter}
           draftKey={run?.runId ? chatDraftKey({ enrollmentId: learningSession?.enrollment?.id, topicId: learningSession?.topic?.id, scope: `${run.runId}:${currentSessionIndex}` }) : null}

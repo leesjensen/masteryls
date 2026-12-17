@@ -18,6 +18,9 @@ export default function ChatPanel({
   // Optional storage key (see utils/chatDraft.chatDraftKey). When set, the unsent message is kept in
   // localStorage so it survives the panel unmounting (tab switches), reloads, and closing the browser.
   draftKey = null,
+  // When false, Enter inserts a newline and only the Send button (or Ctrl/Cmd+Enter) sends, so a stray
+  // Enter can't submit a half-written answer. The interview uses this; DRA keeps Enter-to-send.
+  sendOnEnter = true,
 }) {
   // Never persist/restore while a staff member is observing — the draft belongs to the learner's browser.
   const persistKey = learningSession?.observeMode ? null : draftKey;
@@ -160,7 +163,8 @@ export default function ChatPanel({
                 e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent?.isComposing) return;
+                if (sendOnEnter || e.ctrlKey || e.metaKey) {
                   e.preventDefault();
                   handleSend();
                 }
