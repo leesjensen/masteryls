@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isCompletedFinalInterviewRow, latestFinalInterviewEvaluations, sortEvaluationsByLearner } from './interviewReview.js';
+import { isCompletedFinalInterviewRow, latestFinalInterviewEvaluations, practiceInterviewEvaluations, interviewEvaluationsByLearner, sortEvaluationsByLearner } from './interviewReview.js';
 
 function finalRow(overrides = {}) {
   return {
@@ -117,4 +117,40 @@ test('latestFinalInterviewEvaluations carries pasted/response word counts, null 
   const [older] = latestFinalInterviewEvaluations([finalRow({ details: { mode: 'final', interviewState: 'completed', evaluation: {}, pasteCount: 2 } })]);
   assert.equal(older.pastedWords, null);
   assert.equal(older.responseWords, null);
+});
+
+test('practiceInterviewEvaluations lists one learner\'s completed practice runs, newest first', () => {
+  const evaluation = { version: 2 };
+  const rows = [
+    { id: 'a', userId: 'u1', createdAt: '2026-01-01T01:00:00Z', details: { mode: 'practice', interviewState: 'completed', startedAt: 1767225600000, difficulty: 2, masteryScore: 40, evaluation } },
+    // The same run resumed and completed again: only the later completion is kept.
+    { id: 'b', userId: 'u1', createdAt: '2026-01-01T02:00:00Z', details: { mode: 'practice', interviewState: 'completed', startedAt: 1767225600000, difficulty: 2, masteryScore: 55, evaluation } },
+    { id: 'c', userId: 'u1', createdAt: '2026-01-03T00:00:00Z', details: { mode: 'practice', interviewState: 'completed', evaluation } },
+    { id: 'd', userId: 'u1', createdAt: '2026-01-04T00:00:00Z', details: { mode: 'practice', interviewState: 'inProgress' } },
+    { id: 'e', userId: 'u1', createdAt: '2026-01-05T00:00:00Z', details: { mode: 'final', interviewState: 'completed', evaluation } },
+    { id: 'f', userId: 'u2', createdAt: '2026-01-05T00:00:00Z', details: { mode: 'practice', interviewState: 'completed', evaluation } },
+  ];
+  const list = practiceInterviewEvaluations(rows, 'u1');
+  assert.deepEqual(list.map((e) => e.createdAt), ['2026-01-03T00:00:00Z', '2026-01-01T02:00:00Z']);
+  assert.equal(list[1].mode, 'practice');
+  assert.equal(list[1].masteryScore, 55);
+  assert.equal(list[1].elapsedSeconds, 7200); // from the recorded startedAt
+  assert.equal(list[0].elapsedSeconds, null); // no startedAt recorded
+  assert.deepEqual(practiceInterviewEvaluations(null, 'u1'), []);
+});
+
+test('interviewEvaluationsByLearner includes learners with only practice runs', () => {
+  const evaluation = { version: 2 };
+  const rows = [
+    { id: 'a', userId: 'u1', createdAt: '2026-01-02T00:00:00Z', details: { mode: 'final', interviewState: 'completed', evaluation } },
+    { id: 'b', userId: 'u1', createdAt: '2026-01-01T00:00:00Z', details: { mode: 'practice', interviewState: 'completed', evaluation } },
+    { id: 'c', userId: 'u2', createdAt: '2026-01-03T00:00:00Z', details: { mode: 'practice', interviewState: 'completed', evaluation } },
+    { id: 'd', userId: 'u3', createdAt: '2026-01-03T00:00:00Z', details: { mode: 'practice', interviewState: 'inProgress' } },
+  ];
+  const byUser = Object.fromEntries(interviewEvaluationsByLearner(rows).map((entry) => [entry.userId, entry]));
+  assert.deepEqual(Object.keys(byUser).sort(), ['u1', 'u2']);
+  assert.equal(byUser.u1.final.createdAt, '2026-01-02T00:00:00Z');
+  assert.equal(byUser.u1.practices.length, 1);
+  assert.equal(byUser.u2.final, null);
+  assert.equal(byUser.u2.practices[0].createdAt, '2026-01-03T00:00:00Z');
 });

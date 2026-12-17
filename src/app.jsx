@@ -18,6 +18,7 @@ import DemoCoursesView from './views/demoCourses/demoCoursesView.jsx';
 import ErrorPage from './components/errorPage.jsx';
 import { PwaStatusToasts } from './components/PwaInstallControls.jsx';
 import service from './service/service.js';
+import { OBSERVE_PARAM, readObserveParam } from './utils/observeLink.js';
 import { setObservabilityUser } from './observability/observability.js';
 import { listOfflineCourses } from './utils/offlineCourseStore.js';
 
@@ -168,7 +169,7 @@ function ProgressPage() {
 }
 
 function ClassroomPage() {
-  const { courseOps, service, user, learningSession, setLearningSession, settings, setSettings, observeSession, exitObserveSession } = useOutletContext();
+  const { courseOps, service, user, learningSession, setLearningSession, settings, setSettings, observeSession, startObserveSession, exitObserveSession } = useOutletContext();
   const isOnline = useOnlineStatus();
   const [errorMsg, setErrorMsg] = useState(null);
   const navigate = useNavigate();
@@ -176,6 +177,29 @@ function ClassroomPage() {
   const { setSearchResults } = useSearchResults();
 
   const { courseId, topicId } = useParams();
+  // An Observe link opened in a new tab arrives as `?observe=<learnerId>`: start observing that
+  // learner (staff only), then drop the parameter so a reload or shared URL doesn't repeat it.
+  const observeLearnerId = readObserveParam(location.search);
+  React.useEffect(() => {
+    if (!observeLearnerId || !courseId || !user) return;
+    let alive = true;
+    (async () => {
+      if (user.isStaff?.(courseId) && observeLearnerId !== user.id) {
+        const learner = await service.getUserSummary(observeLearnerId).catch(() => null);
+        if (!alive) return;
+        startObserveSession({ courseId, learnerId: observeLearnerId, learnerName: learner?.name || learner?.email || 'Learner', learnerEmail: learner?.email || '' });
+      }
+      const params = new URLSearchParams(location.search);
+      params.delete(OBSERVE_PARAM);
+      const search = params.toString();
+      navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: true });
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [observeLearnerId, courseId, user]);
+
   // Tracks the most recently started invocation of the effect below. On load,
   // `observeSession` starts null and is asynchronously replaced once useObserveSession
   // restores it from localStorage, so this effect can fire twice in quick succession (once

@@ -13,7 +13,8 @@ function rowTime(row) {
 
 // True when a progress row is a completed FINAL interview that carries an evaluation.
 // Practice runs (`mode: 'practice'`), in-progress rows, and legacy rows without an
-// evaluation are excluded — the staff review is the graded final only.
+// evaluation are excluded — practice evaluations are listed separately
+// (practiceInterviewEvaluations); interviewEvaluationsByLearner combines both.
 export function isCompletedFinalInterviewRow(row) {
   const details = row?.details;
   if (!details || !row?.userId) return false;
@@ -79,29 +80,74 @@ export function latestFinalInterviewEvaluations(progressRows) {
     }
   }
 
-  return [...latestByUser.values()].map(({ row }) => {
-    const details = row.details || {};
-    const difficulty = Number(details.difficulty);
-    const masteryScore = Number(details.masteryScore);
-    const pasteCount = Number(details.pasteCount);
-    const pastedWords = Number(details.pastedWords);
-    const responseWords = Number(details.responseWords);
-    return {
-      userId: row.userId,
-      createdAt: row.createdAt,
-      evaluation: details.evaluation,
-      difficulty: Number.isFinite(difficulty) ? difficulty : null,
-      masteryScore: Number.isFinite(masteryScore) ? masteryScore : null,
-      // Staff-only: how many times the learner pasted into the chat during the final run.
-      // Legacy rows predate the field → null (unknown), rendered distinctly from a real 0.
-      pasteCount: Number.isFinite(pasteCount) ? pasteCount : null,
-      // Words pasted vs. every word the learner sent in the run (rows before word tracking → null).
-      pastedWords: Number.isFinite(pastedWords) ? pastedWords : null,
-      responseWords: Number.isFinite(responseWords) ? responseWords : null,
-      // Wall-clock time from starting the final run to completing it (includes breaks).
-      elapsedSeconds: finalRunElapsedSeconds(row, rowsByUser.get(row.userId)),
-    };
-  });
+  return [...latestByUser.values()].map(({ row }) => toEvaluationEntry(row, finalRunElapsedSeconds(row, rowsByUser.get(row.userId))));
+}
+
+// One reviewable evaluation from a completed interviewUpdate row (final or practice).
+function toEvaluationEntry(row, elapsedSeconds) {
+  const details = row.details || {};
+  const difficulty = Number(details.difficulty);
+  const masteryScore = Number(details.masteryScore);
+  const pasteCount = Number(details.pasteCount);
+  const pastedWords = Number(details.pastedWords);
+  const responseWords = Number(details.responseWords);
+  return {
+    userId: row.userId,
+    mode: details.mode === 'practice' ? 'practice' : 'final',
+    createdAt: row.createdAt,
+    evaluation: details.evaluation,
+    difficulty: Number.isFinite(difficulty) ? difficulty : null,
+    masteryScore: Number.isFinite(masteryScore) ? masteryScore : null,
+    // Staff-only: how many times the learner pasted into the chat during the run.
+    // Legacy rows predate the field → null (unknown), rendered distinctly from a real 0.
+    pasteCount: Number.isFinite(pasteCount) ? pasteCount : null,
+    // Words pasted vs. every word the learner sent in the run (rows before word tracking → null).
+    pastedWords: Number.isFinite(pastedWords) ? pastedWords : null,
+    responseWords: Number.isFinite(responseWords) ? responseWords : null,
+    // Wall-clock time from starting the run to completing it (includes breaks).
+    elapsedSeconds,
+  };
+}
+
+// True for a completed PRACTICE interview row that carries an evaluation.
+export function isCompletedPracticeInterviewRow(row) {
+  const details = row?.details;
+  if (!details || !row?.userId || details.mode !== 'practice') return false;
+  if ((details.interviewState || details.state) !== 'completed') return false;
+  return Boolean(details.evaluation);
+}
+
+// Every completed practice evaluation for one learner, newest first. A practice run that was
+// resumed and completed again writes another row with the same `startedAt`; only its latest
+// completion is kept. Total time comes from the recorded `startedAt` (null for older rows).
+export function practiceInterviewEvaluations(progressRows, userId) {
+  const byRun = new Map();
+  for (const row of progressRows || []) {
+    if (row?.userId !== userId || !isCompletedPracticeInterviewRow(row)) continue;
+    const key = row.details.startedAt ?? row.id ?? row.createdAt;
+    const current = byRun.get(key);
+    if (!current || rowTime(row) > rowTime(current)) byRun.set(key, row);
+  }
+  return [...byRun.values()]
+    .sort((a, b) => rowTime(b) - rowTime(a))
+    .map((row) => {
+      const start = new Date(row.details.startedAt ?? NaN).getTime();
+      const end = rowTime(row);
+      const elapsedSeconds = Number.isFinite(start) && start > 0 && end >= start ? Math.round((end - start) / 1000) : null;
+      return toEvaluationEntry(row, elapsedSeconds);
+    });
+}
+
+// Every learner with at least one completed evaluation (final or practice), for the staff
+// review: `{ userId, final, practices }` where `final` is their latest final (or null — the
+// topic may have no final, or the learner never took it) and `practices` is newest first.
+export function interviewEvaluationsByLearner(progressRows) {
+  const finals = new Map(latestFinalInterviewEvaluations(progressRows).map((entry) => [entry.userId, entry]));
+  const userIds = new Set(finals.keys());
+  for (const row of progressRows || []) {
+    if (isCompletedPracticeInterviewRow(row)) userIds.add(row.userId);
+  }
+  return [...userIds].map((userId) => ({ userId, final: finals.get(userId) || null, practices: practiceInterviewEvaluations(progressRows, userId) }));
 }
 
 // Attaches a learner label (name → email → id) and sorts the evaluations alphabetically by

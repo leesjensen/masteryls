@@ -1399,7 +1399,7 @@ export default function DraInstruction({ courseOps, learningSession, user, conte
           )}
         </div>
       ) : (
-        <div className="flex-1 mt-4 min-h-0 overflow-auto">
+        <div className="flex-1 mt-4 min-h-0 overflow-auto [scrollbar-gutter:stable]">
           <div className="markdown-body px-4 pb-4">{renderTabContent()}</div>
         </div>
       )}

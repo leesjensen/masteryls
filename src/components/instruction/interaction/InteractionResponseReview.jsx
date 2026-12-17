@@ -9,6 +9,7 @@ import useTermFilter from '../../../hooks/useTermFilter';
 import useLearnerReviewFilter from '../../../hooks/useLearnerReviewFilter';
 import LearnerReviewToolbar from '../../shared/LearnerReviewToolbar';
 import { learnerLabel as labelForLearner, filterRowsByLearnerQuery } from '../../../utils/learnerFilter';
+import { observeHref } from '../../../utils/observeLink';
 
 function parseChoiceLabels(body = '') {
   return body
@@ -364,7 +365,7 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
   const scopedOut = nothingVisible && responses.length > 0 && Boolean(termFilter.termId);
   const emptyMessage = filter.isFiltering && filter.termRows.length > 0 ? 'No matching learners.' : scopedOut ? 'No learner responses in this term yet.' : 'No learner responses yet.';
   const canObserveLearner = canObserve && typeof startObserveSession === 'function' && Boolean(currentResponse) && !showChoiceSummary;
-  const toolbar = <LearnerReviewToolbar termFilter={termFilter} learnerQuery={filter.query} onLearnerQueryChange={filter.setQuery} onObserve={canObserveLearner ? observeCurrentLearner : null} index={filter.index} count={filter.filtered.length} showPaging={!showChoiceSummary} onPrev={filter.prev} onNext={filter.next} />;
+  const toolbar = <LearnerReviewToolbar termFilter={termFilter} learnerQuery={filter.query} onLearnerQueryChange={filter.setQuery} onObserve={canObserveLearner ? observeCurrentLearner : null} observeHref={canObserveLearner ? observeHref({ courseId, topicId, learnerId: currentResponse.userId }) : null} index={filter.index} count={filter.filtered.length} showPaging={!showChoiceSummary} onPrev={filter.prev} onNext={filter.next} />;
 
   function observeCurrentLearner() {
     if (!currentResponse) return;

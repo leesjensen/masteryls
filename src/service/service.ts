@@ -425,6 +425,13 @@ class Service {
    * @param limit - Maximum number of results to return.
    * @returns An array of matching User objects.
    */
+  // Name/email for one user (e.g. the learner named by an `?observe=` link); null when not readable.
+  async getUserSummary(id: string): Promise<{ id: string; name: string; email: string } | null> {
+    const { data, error } = await this.supabase.from('user').select('id, name, email').eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data || null;
+  }
+
   async searchUsers(query: string, limit = 20): Promise<User[]> {
     const trimmed = query.trim();
     if (!trimmed) {
