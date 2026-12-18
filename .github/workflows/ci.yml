@@ -66,3 +66,30 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 90
+
+      - name: Check for #RELEASE in commit message
+        id: check_release
+        run: |
+          if [[ "${{ github.event.head_commit.message }}" == *"#RELEASE"* ]]; then
+            echo "release_triggered=true" >> "$GITHUB_OUTPUT"
+            echo "🔄 Commit contains #RELEASE - triggering automatic deployment"
+          else
+            echo "release_triggered=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger deployment
+        if: steps.check_release.outputs.release_triggered == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const version = '${{ steps.set_version.outputs.version }}';
+            console.log(`Triggering deploy workflow for version: ${version}`);
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'deploy.yml',
+              ref: 'main',
+              inputs: {
+                version: version
+              }
+            });
