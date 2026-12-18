@@ -1,12 +1,12 @@
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Check } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 import remarkGfm from 'remark-gfm';
 import { renderLiteMarkdownBlocks } from './inlineLiteMarkdown';
 import { useInteractionProgressStore } from './interactionProgressStore';
 import { countWords } from '../../../utils/pasteStats';
 import { browserDraftStorage } from '../../../utils/chatDraft';
-import { allAnswered, answerDraftKey, attemptLabel, canStartAttempt, readAnswerDrafts, shortSha, writeAnswerDrafts } from '../../../utils/githubQuestions';
+import { allAnswered, answerDraftKey, attemptLabel, canStartAttempt, emptyFocusTally, endAway, focusTallyKey, readAnswerDrafts, readFocusTally, shortSha, startAway, writeAnswerDrafts, writeFocusTally } from '../../../utils/githubQuestions';
 
 const GITHUB_URL_PATTERN = /^https?:\/\/github\.com\/[^/\s]+\/[^/\s]+/i;
 
@@ -80,9 +80,15 @@ function AnswerForm({ progress, busy, attemptText, draftKey, showAll, onSubmitAn
   });
   const question = questions[current];
 
+  const focusTally = useLeavePageTracking(focusTallyKey(draftKey), busy);
+
   const commitUrl = progress.url && progress.commitSha ? `${progress.url.replace(/\/+$/, '').replace(/\.git$/i, '')}/tree/${progress.commitSha}` : null;
 
   const answeredCount = drafts.filter((d) => String(d?.text || '').trim()).length;
+  // The main button walks the learner through: Next question (once this one is answered) until
+  // the last question, then Submit answers. Observers see every question and just the submit.
+  const currentAnswered = Boolean(String(drafts[current]?.text || '').trim());
+  const showNext = !showAll && current < questions.length - 1;
   const attemptInfo = (
     <span className="text-xs text-gray-500">
       {attemptText}
@@ -143,9 +149,15 @@ function AnswerForm({ progress, busy, attemptText, draftKey, showAll, onSubmitAn
         )}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => onSubmitAnswers?.(drafts, draftKey)} disabled={busy || !allAnswered(drafts, questions.length)} className="px-4 py-1 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-500 disabled:cursor-not-allowed">
-          {busy ? 'Grading…' : 'Submit answers'}
-        </button>
+        {showNext ? (
+          <button type="button" onClick={() => setCurrent(current + 1)} disabled={busy || !currentAnswered} className="inline-flex items-center gap-1 px-4 py-1 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-500 disabled:cursor-not-allowed">
+            Next question <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        ) : (
+          <button type="button" onClick={() => onSubmitAnswers?.(drafts, draftKey, focusTally.current)} disabled={busy || !allAnswered(drafts, questions.length)} className="px-4 py-1 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-500 disabled:cursor-not-allowed">
+            {busy ? 'Grading…' : 'Submit answers'}
+          </button>
+        )}
         {!busy && <span className="text-sm text-gray-600">{`${answeredCount} of ${questions.length} answered`}</span>}
       </div>
     </div>
@@ -179,4 +191,47 @@ function QuestionBlock({ index, question, draft, busy, updateDraft }) {
       />
     </>
   );
+}
+
+// Staff-only signal: counts each time the learner leaves the page (tab hidden or window loses
+// focus) while answering, and the time away. Persisted beside the drafts so a reload doesn't reset
+// it; off while observing (no storage key) and while grading. The learner sees nothing.
+function useLeavePageTracking(storageKey, busy) {
+  const tally = React.useRef(emptyFocusTally());
+  const busyRef = React.useRef(busy);
+  busyRef.current = busy;
+
+  React.useEffect(() => {
+    if (!storageKey) return undefined;
+    tally.current = readFocusTally(browserDraftStorage(), storageKey);
+    const save = (next) => {
+      tally.current = next;
+      writeFocusTally(browserDraftStorage(), storageKey, next);
+    };
+    // Back from a reload or a closed tab: that time counts as away.
+    if (document.visibilityState === 'visible') save(endAway(tally.current, Date.now()));
+
+    const leave = () => {
+      if (busyRef.current) return;
+      // Clicking into an embedded frame on the same page blurs the window but isn't leaving.
+      if (document.visibilityState === 'visible' && document.activeElement?.tagName === 'IFRAME') return;
+      save(startAway(tally.current, Date.now()));
+    };
+    const back = () => {
+      if (document.visibilityState === 'visible') save(endAway(tally.current, Date.now()));
+    };
+    const onVisibility = () => (document.visibilityState === 'hidden' ? leave() : back());
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', leave);
+    window.addEventListener('focus', back);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', leave);
+      window.removeEventListener('focus', back);
+      window.removeEventListener('pagehide', leave);
+    };
+  }, [storageKey]);
+
+  return tally;
 }

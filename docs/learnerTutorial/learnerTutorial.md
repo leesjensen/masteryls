@@ -265,8 +265,8 @@ Some technical courses may ask you to submit a GitHub repository or GitHub URL. 
 Some activities ask questions about the code in your own repository.
 
 - Enter the URL of your public GitHub repository and click `Generate questions`.
-- Questions are shown one at a time. Use the numbered buttons to move between them; answered questions show a check mark. Read each question and the code it points to, then answer in your own words.
-- Click `Submit answers` to get a score and feedback for each answer.
+- Questions are shown one at a time. After answering one, click `Next question`; on the last question the button becomes `Submit answers`. You can also jump to any question with the numbered buttons; answered questions show a check mark. Read each question and the code it points to, then answer in your own words.
+- `Submit answers` is enabled once every question has an answer, and gives you a score and feedback for each one.
 - If more attempts are allowed, `Start a new attempt` reads your latest code and asks new questions.
 
 Your unsent answers are saved in your browser, so reloading the page won't lose them.

@@ -350,18 +350,6 @@ export function answersScore(results) {
   return Math.round(results.reduce((sum, r) => sum + r.score, 0) / results.length);
 }
 
-// The full report shown to the learner, staff, and in the Canvas comment.
-export function formatAnswersFeedback({ summary, questions, answers, results }) {
-  const parts = [];
-  if (summary) parts.push(`#### Summary\n${summary}`);
-  questions.forEach((q, i) => {
-    const r = results[i] || { score: 0, feedback: '' };
-    const quoted = String(answers[i] || '').trim() ? String(answers[i]).trim().split('\n').map((line) => `> ${line}`).join('\n') : '> _(no answer)_';
-    parts.push(`#### Question ${i + 1} · ${r.score}/100\n${q.question}${q.file ? `\n\n\`${q.file}\`` : ''}\n\n${quoted}\n\n${r.feedback}`.trim());
-  });
-  return parts.join('\n\n');
-}
-
 // ---- Signing: the questions travel through the browser; grading only accepts an unmodified set.
 
 function canonicalQuestionSet({ userId, owner, repo, commitSha, questions }) {
@@ -562,7 +550,6 @@ export function createGithubGradeHandler({ createSupabaseClientFromAuthHeader, g
         percentCorrect: answersScore(graded.results),
         summary: graded.summary,
         results: graded.results,
-        feedback: formatAnswersFeedback({ summary: graded.summary, questions, answers, results: graded.results }),
         commitSha,
       });
     }

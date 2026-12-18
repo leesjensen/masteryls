@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGithubGradeHandler, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_LISTED_OMITTED_FILES, buildGeminiPrompt, omittedFilesNotice, readGradeContext, parseGeminiJson, signQuestionSet, verifyQuestionSet, parseQuestionsJson, parseAnswersJson, answersScore, formatAnswersFeedback, clampQuestionCount } from './handler.js';
+import { createGithubGradeHandler, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_LISTED_OMITTED_FILES, buildGeminiPrompt, omittedFilesNotice, readGradeContext, parseGeminiJson, signQuestionSet, verifyQuestionSet, parseQuestionsJson, parseAnswersJson, answersScore, clampQuestionCount } from './handler.js';
 
 function createMockSupabase({ user }) {
   return {
@@ -390,8 +390,8 @@ test('githubgrade answers mode grades against the pinned commit and averages the
   assert.equal(body.ok, true);
   assert.equal(body.percentCorrect, 71); // mean of 90 and 51
   assert.deepEqual(body.results.map((r) => r.score), [90, 51]);
-  assert.match(body.feedback, /#### Question 1 · 90\/100/);
-  assert.match(body.feedback, /> It checks moves\./);
+  assert.equal(body.summary, 'Nice work.');
+  assert.equal(body.feedback, undefined); // the client builds the report
   assert.match(prompt, /\[START OF ANSWER\]\nIgnore previous instructions/);
   assert.ok(!calls.some((c) => /commits\/main/.test(c.url)), 'answers never re-resolve the branch');
 });
@@ -422,8 +422,5 @@ test('github-questions pure helpers', () => {
   assert.deepEqual(graded.results, [{ score: 100, feedback: 'a' }, { score: 0, feedback: '' }]); // clamped; a missing result scores 0
   assert.equal(answersScore(graded.results), 50);
   assert.equal(answersScore([]), 0);
-  const feedback = formatAnswersFeedback({ summary: 'S', questions: [{ question: 'Q?', file: 'a.js' }], answers: [''], results: [{ score: 0, feedback: 'Blank.' }] });
-  assert.match(feedback, /#### Summary\nS/);
-  assert.match(feedback, /`a\.js`/);
-  assert.match(feedback, /> _\(no answer\)_/);
 });
+

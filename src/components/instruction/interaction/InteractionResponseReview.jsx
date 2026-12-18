@@ -1,7 +1,10 @@
 import React from 'react';
-import PasteChip from '../interview/pasteChip';
-import { hasScrollingFeedback, SCROLLING_FEEDBACK_CLASSES } from '../../../utils/interactionMeta';
 import { unescapeDoubleEscapedText } from '../../../utils/escapedMarkdown';
+import PasteChip from '../interview/pasteChip';
+import { formatDurationShort } from '../../../utils/metricsRange';
+import { ChevronLeft, ChevronRight, LogOut, Timer } from 'lucide-react';
+import { hasScrollingFeedback, isGithubInteractionType, SCROLLING_FEEDBACK_CLASSES } from '../../../utils/interactionMeta';
+import { learnerAttemptRows } from '../../../utils/githubQuestions';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkEmoji from 'remark-emoji';
@@ -301,10 +304,27 @@ function GithubQuestionsResponse({ details }) {
           </a>
         )}
         {details.commitSha && <span className="font-mono text-xs text-gray-500">@ {String(details.commitSha).slice(0, 7)}</span>}
-        {details.attempt ? <span className="text-xs text-gray-500">Attempt {details.attempt}</span> : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         {graded && <PasteChip pasteCount={details.pasteCount ?? null} pastedWords={details.pastedWords ?? null} responseWords={details.responseWords ?? null} />}
+        {graded && details.leftPageCount != null && (
+          <span data-testid="left-page-chip" title="Times the learner left the page (switched tabs or windows) while answering, and the time away (visible to staff only)" className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${details.leftPageCount > 0 ? 'border-amber-300 bg-amber-100 text-amber-800' : 'border-gray-200 bg-white text-gray-500'}`}>
+            <LogOut size={13} aria-hidden="true" /> {details.leftPageCount > 0 ? `Left page ×${details.leftPageCount} · ${formatDurationShort(details.awaySeconds)} away` : 'Stayed on page'}
+          </span>
+        )}
+        {graded && details.elapsedSeconds != null && (
+          <span data-testid="elapsed-chip" title="Time from generating the questions to submitting the answers" className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-600">
+            <Timer size={13} aria-hidden="true" /> Took {formatDurationShort(details.elapsedSeconds)}
+          </span>
+        )}
       </div>
       {!graded && <p className="text-sm italic text-gray-600">Questions generated; the learner hasn't submitted answers yet.</p>}
+      {graded && details.summary && (
+        <div data-testid="github-questions-summary" className="text-sm text-gray-800">
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Summary</div>
+          {details.summary}
+        </div>
+      )}
       <ol className="space-y-3">
         {questions.map((question, index) => {
           const answer = answers[index] || {};
@@ -317,6 +337,7 @@ function GithubQuestionsResponse({ details }) {
               </div>
               <div className="text-gray-800">{question.question}</div>
               {question.file && <div className="mt-1 font-mono text-xs text-gray-500">{question.file}</div>}
+              {question.excerpt && <pre className="mt-1 whitespace-pre-wrap break-words rounded border border-gray-200 bg-gray-50 p-2 text-xs text-gray-800">{question.excerpt}</pre>}
               {graded && (
                 <div className="mt-2 max-h-[12.5rem] overflow-y-auto whitespace-pre-wrap rounded border border-blue-100 bg-blue-50 px-2 py-1 text-gray-800">
                   {answer.text || 'No answer.'}
@@ -357,13 +378,22 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
   const [responses, setResponses] = React.useState([]);
   // Full attempt history (every quizSubmit), used for the choice summary's first-attempt stats.
   const [allAttempts, setAllAttempts] = React.useState([]);
+  const [attemptCursor, setAttemptCursor] = React.useState({ userId: null, index: 0 });
   const [learnersById, setLearnersById] = React.useState(new Map());
   const [hasLoaded, setHasLoaded] = React.useState(false);
 
   // Term filter (default: current term) and learner filter, applied client-side over the loaded rows.
   const termFilter = useTermFilter({ courseOps, courseId, enabled: canReview });
   const filter = useLearnerReviewFilter({ rows: responses, learnersById, termFilter });
-  const visibleAttempts = React.useMemo(() => filterRowsByLearnerQuery(allAttempts.filter((a) => termFilter.inTerm(a.userId)), filter.query, learnersById), [allAttempts, termFilter.inTerm, filter.query, learnersById]);
+  const visibleAttempts = React.useMemo(
+    () =>
+      filterRowsByLearnerQuery(
+        allAttempts.filter((a) => termFilter.inTerm(a.userId)),
+        filter.query,
+        learnersById,
+      ),
+    [allAttempts, termFilter.inTerm, filter.query, learnersById],
+  );
 
   if (!canReview) return null;
 
@@ -410,7 +440,12 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
   const currentResponse = filter.current;
   const currentLearner = currentResponse ? learnersById.get(currentResponse.userId) : null;
   const learnerLabel = currentResponse ? labelForLearner(currentResponse.userId, learnersById) : '';
-  const details = currentResponse?.details || {};
+  // GitHub interactions: page through the shown learner's earlier attempts (newest first).
+  const learnerAttempts = currentResponse && isGithubInteractionType(currentResponse.details?.type || interactionType) ? learnerAttemptRows(allAttempts, currentResponse.userId) : [];
+  const attemptIndex = attemptCursor.userId === currentResponse?.userId ? Math.min(attemptCursor.index, Math.max(0, learnerAttempts.length - 1)) : 0;
+  const shownAttempt = learnerAttempts[attemptIndex] || null;
+  const shownResponse = shownAttempt?.row || currentResponse;
+  const details = shownResponse?.details || {};
   const score = Number(details.percentCorrect);
   const isChoice = isChoiceSummaryType(interactionType || allAttempts[0]?.details?.type);
   const showChoiceSummary = isChoice && !filter.isFiltering && visibleAttempts.length > 0;
@@ -429,7 +464,15 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
 
   return (
     <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/50">
-      <button type="button" aria-expanded={isOpen} onClick={(event) => { event.stopPropagation(); toggleResponses(); }} className="w-full px-3 py-2 text-left text-sm font-semibold text-indigo-900 hover:bg-indigo-100">
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleResponses();
+        }}
+        className="w-full px-3 py-2 text-left text-sm font-semibold text-indigo-900 hover:bg-indigo-100"
+      >
         {isOpen ? 'Hide learner responses' : hasLoaded ? `Show learner responses (${filter.termRows.length})` : 'Show learner responses'}
       </button>
 
@@ -450,13 +493,41 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
                       {learnerLabel}
                     </div>
                     {currentLearner?.email && currentLearner.email !== learnerLabel && <div className="text-xs text-gray-500">{currentLearner.email}</div>}
-                    <div className="text-xs text-gray-500">Submitted {new Date(currentResponse.createdAt).toLocaleString()}</div>
+                    <div className="text-xs text-gray-500">Submitted {new Date(shownResponse.createdAt).toLocaleString()}</div>
                   </div>
 
-                  <ResponseDetails response={currentResponse} interactionType={interactionType} body={body} getSubmissionFileUrl={courseOps.getSubmissionFileUrl} />
+                  {learnerAttempts.length > 0 && (
+                    <div className="mb-3 flex items-center gap-1 text-sm text-gray-700">
+                      <button type="button" aria-label="Previous attempt" title="Earlier attempt" disabled={attemptIndex >= learnerAttempts.length - 1} onClick={() => setAttemptCursor({ userId: currentResponse.userId, index: attemptIndex + 1 })} className="inline-flex items-center rounded border border-gray-300 bg-white p-1 text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">
+                        <ChevronLeft size={14} aria-hidden="true" />
+                      </button>
+                      <span data-testid="review-attempt" className="text-center tabular-nums" style={{ minWidth: `${String(learnerAttempts.length).length * 2 + 11}ch` }}>
+                        Attempt {shownAttempt.number} of {learnerAttempts.length}
+                      </span>
+                      <button type="button" aria-label="Next attempt" title="Later attempt" disabled={attemptIndex === 0} onClick={() => setAttemptCursor({ userId: currentResponse.userId, index: attemptIndex - 1 })} className="inline-flex items-center rounded border border-gray-300 bg-white p-1 text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">
+                        <ChevronRight size={14} aria-hidden="true" />
+                      </button>
+                      {details.state === 'answering' ? (
+                        <span data-testid="review-attempt-score" className="ml-2 inline-block rounded-full border border-gray-200 bg-white px-2 py-0.5 text-center text-xs font-semibold text-gray-500">
+                          In progress
+                        </span>
+                      ) : (
+                        Number.isFinite(score) && (
+                          <span data-testid="review-attempt-score" className="ml-2 inline-block w-14 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-center text-xs font-semibold tabular-nums text-blue-800">
+                            {Math.round(score)}%
+                          </span>
+                        )
+                      )}
+                      {attemptIndex === 0 && learnerAttempts.length > 1 && <span className="ml-1 text-xs text-gray-500">(latest)</span>}
+                    </div>
+                  )}
 
-                  {Number.isFinite(score) && <div className="mt-3 text-sm font-medium text-gray-700">Score: {score}%</div>}
-                  {details.feedback && (
+                  <ResponseDetails response={shownResponse} interactionType={interactionType} body={body} getSubmissionFileUrl={courseOps.getSubmissionFileUrl} />
+
+                  {/* GitHub attempts show their score beside the attempt navigator instead. */}
+                  {Number.isFinite(score) && learnerAttempts.length === 0 && <div className="mt-3 text-sm font-medium text-gray-700">Score: {score}%</div>}
+                  {/* github-questions shows its report per question (with the summary) in GithubQuestionsResponse. */}
+                  {details.feedback && details.type !== 'github-questions' && (
                     <div className="markdown-body mt-3 border-t border-indigo-100 pt-3 text-sm">
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Feedback</div>
                       <div className={hasScrollingFeedback(details.type) ? SCROLLING_FEEDBACK_CLASSES : ''}>

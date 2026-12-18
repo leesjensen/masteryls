@@ -9,7 +9,7 @@ import FileInteraction from './fileInteraction';
 import UrlInteraction from './urlInteraction';
 import GithubInteraction from './githubInteraction';
 import GithubQuestionsInteraction from './githubQuestionsInteraction';
-import { answerRecords, askedQuestions, attemptsUsed, canStartAttempt, clearAnswerDrafts, maxAttemptsFrom, questionCountFrom } from '../../../utils/githubQuestions';
+import { answerRecords, askedQuestions, attemptIntegrityFields, attemptsUsed, canStartAttempt, clearAnswerDrafts, focusTallyKey, formatGithubQuestionsReport, maxAttemptsFrom, questionCountFrom } from '../../../utils/githubQuestions';
 import { browserDraftStorage } from '../../../utils/chatDraft';
 import TeachingInteraction from './teachingInteraction';
 import WebPageInteraction from './webPageInteraction';
@@ -200,7 +200,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
     } else if (meta.type === 'github-submission') {
       return <GithubInteraction id={meta.id} body={interactionBody} />;
     } else if (meta.type === 'github-questions') {
-      return <GithubQuestionsInteraction id={meta.id} body={interactionBody} questionCount={questionCountFrom(meta)} maxAttempts={maxAttemptsFrom(meta)} enrollmentId={learningSession?.enrollment?.id} persistDrafts={!isObserveReadOnly} onGenerate={(url) => onGenerateGithubQuestions(meta, interactionBody, url)} onSubmitAnswers={(drafts, draftKey) => onSubmitGithubAnswers(meta, interactionBody, drafts, draftKey)} />;
+      return <GithubQuestionsInteraction id={meta.id} body={interactionBody} questionCount={questionCountFrom(meta)} maxAttempts={maxAttemptsFrom(meta)} enrollmentId={learningSession?.enrollment?.id} persistDrafts={!isObserveReadOnly} onGenerate={(url) => onGenerateGithubQuestions(meta, interactionBody, url)} onSubmitAnswers={(drafts, draftKey, focusTally) => onSubmitGithubAnswers(meta, interactionBody, drafts, draftKey, focusTally)} />;
     } else if (meta.type === 'teaching') {
       return <TeachingInteraction id={meta.id} activityTitle={meta.title} body={interactionBody} getTopicMarkdown={loadTopicMarkdown} getAiContext={() => interactionAiContext(meta.id)} />;
     } else if (meta.type === 'prompt') {
@@ -783,6 +783,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
         questions: result.questions,
         questionsToken: result.questionsToken,
         attempt: attemptsUsed(previous) + 1,
+        generatedAt: new Date().toISOString(),
         askedQuestions: askedQuestions(previous),
         ...(Number.isFinite(Number(previous.percentCorrect)) ? { percentCorrect: Number(previous.percentCorrect) } : {}),
         syncGrade: toBoolean(meta.syncGrade, false),
@@ -796,11 +797,12 @@ export default function InteractionInstruction({ courseOps, learningSession, use
   }
 
   // github-questions, step 2: grade the answers against the commit the questions were written from.
-  async function onSubmitGithubAnswers(meta, body, drafts, draftKey) {
+  async function onSubmitGithubAnswers(meta, body, drafts, draftKey, focusTally) {
     const id = meta.id;
     const current = getInteractionProgress(id) || {};
     if (current.state !== 'answering') return;
     const { answers, pasteCount, pastedWords, responseWords } = answerRecords(drafts, current.questions.length);
+    const integrity = attemptIntegrityFields(focusTally, { generatedAt: current.generatedAt, submittedAt: Date.now() });
     updateInteractionProgress(id, { ...current, evaluationState: 'loading', evaluationStartedAt: Date.now(), questionsError: null });
     try {
       const context = await interactionAiContext(id);
@@ -816,18 +818,21 @@ export default function InteractionInstruction({ courseOps, learningSession, use
         results: result.results,
         summary: result.summary,
         percentCorrect: Number(result.percentCorrect) || 0,
-        feedback: result.feedback,
+        feedback: formatGithubQuestionsReport({ summary: result.summary, questions: current.questions, answers, results: result.results }),
         attempt: current.attempt,
         askedQuestions: askedQuestions(current),
         pasteCount,
         pastedWords,
         responseWords,
+        ...(current.generatedAt ? { generatedAt: current.generatedAt } : {}),
+        ...integrity,
         syncGrade: current.syncGrade,
         autoGrade: current.autoGrade,
       };
       updateInteractionProgress(id, details);
       await courseOps.addProgress(null, id, 'quizSubmit', 0, details);
       clearAnswerDrafts(browserDraftStorage(), draftKey);
+      clearAnswerDrafts(browserDraftStorage(), focusTallyKey(draftKey));
     } catch (error) {
       updateInteractionProgress(id, { ...current, evaluationState: null, questionsError: `Couldn't grade your answers: ${error?.message || String(error)}` });
     }

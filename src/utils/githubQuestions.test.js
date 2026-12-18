@@ -70,3 +70,54 @@ test('gradedGithubAttempts lists graded attempts newest first and skips unanswer
   assert.match(attemptOptionLabel(attempts[0], { latest: true }), /^Attempt 2 · .+ · 70 \(latest\)$/);
   assert.deepEqual(gradedGithubAttempts(null), []);
 });
+
+test('leaving the page is counted once per stretch away, with the time away', async () => {
+  const { emptyFocusTally, startAway, endAway, focusTallyKey, readFocusTally, writeFocusTally, attemptIntegrityFields } = await import('./githubQuestions.js');
+  let tally = emptyFocusTally();
+  tally = startAway(tally, 1000);
+  tally = startAway(tally, 2000); // blur and hidden for the same leave
+  tally = endAway(tally, 31000);
+  tally = endAway(tally, 40000); // focus and visible for the same return
+  assert.deepEqual(tally, { leaveCount: 1, awaySeconds: 30, awayStartedAt: null });
+
+  const storage = memoryStorage();
+  const key = focusTallyKey('masteryls:githubAnswers:e:i:abc:1');
+  assert.equal(key, 'masteryls:githubAnswers:e:i:abc:1:focus');
+  assert.equal(focusTallyKey(null), null);
+  writeFocusTally(storage, key, startAway(tally, 50000));
+  assert.deepEqual(readFocusTally(storage, key), { leaveCount: 2, awaySeconds: 30, awayStartedAt: 50000 });
+  storage.setItem(key, '{bad');
+  assert.deepEqual(readFocusTally(storage, key), emptyFocusTally());
+
+  // Submitting while away (e.g. after a reload) closes the open stretch; time taken comes from generatedAt.
+  const generatedAt = new Date(0).toISOString();
+  assert.deepEqual(attemptIntegrityFields({ leaveCount: 2, awaySeconds: 30, awayStartedAt: 590000 }, { generatedAt, submittedAt: 600000 }), { leftPageCount: 2, awaySeconds: 40, submittedAt: new Date(600000).toISOString(), elapsedSeconds: 600 });
+  assert.equal(attemptIntegrityFields(null, { generatedAt: undefined, submittedAt: 5000 }).elapsedSeconds, undefined);
+});
+
+test('formatGithubQuestionsReport shows each question with its code, the answer, and the feedback', async () => {
+  const { formatGithubQuestionsReport, fencedCode } = await import('./githubQuestions.js');
+  const report = formatGithubQuestionsReport({
+    summary: 'Nice.',
+    questions: [{ question: 'Why?', file: 'index.html', excerpt: '<menu></menu>' }, { question: 'How?', file: '', excerpt: '' }],
+    answers: [{ text: 'Because.\nReally.', pasteCount: 1 }, { text: '' }],
+    results: [{ score: 85, feedback: 'Line one.\\nLine two.' }, { score: 0, feedback: 'Blank.' }],
+  });
+  assert.equal(report, '#### Summary\nNice.\n\n#### Question 1 · 85/100\nWhy?\n\n`index.html`\n\n```html\n<menu></menu>\n```\n\n> Because.\n> Really.\n\nLine one.\nLine two.\n\n#### Question 2 · 0/100\nHow?\n\n> _(no answer)_\n\nBlank.');
+  // An excerpt containing a fence gets a longer one; files without an extension get no language.
+  assert.equal(fencedCode('a ``` b', 'x.md'), '````md\na ``` b\n````');
+  assert.equal(fencedCode('all:', 'Makefile'), '```\nall:\n```');
+});
+
+test('learnerAttemptRows lists one learner’s attempts newest first, keeping only an in-progress newest row', async () => {
+  const { learnerAttemptRows } = await import('./githubQuestions.js');
+  const rows = [
+    { id: 'a1q', userId: 'u', createdAt: '2026-01-01T00:00:00Z', details: { state: 'answering', attempt: 1 } },
+    { id: 'a1g', userId: 'u', createdAt: '2026-01-01T00:10:00Z', details: { state: 'graded', attempt: 1 } },
+    { id: 'a2q', userId: 'u', createdAt: '2026-01-02T00:00:00Z', details: { state: 'answering', attempt: 2 } },
+    { id: 'other', userId: 'v', createdAt: '2026-01-03T00:00:00Z', details: { state: 'graded', attempt: 1 } },
+  ];
+  assert.deepEqual(learnerAttemptRows(rows, 'u').map((a) => [a.row.id, a.number]), [['a2q', 2], ['a1g', 1]]);
+  // github-submission rows have no attempt number: numbered oldest = 1.
+  assert.deepEqual(learnerAttemptRows([{ id: 'x', userId: 'u', createdAt: '2026-01-01', details: {} }, { id: 'y', userId: 'u', createdAt: '2026-01-02', details: {} }], 'u').map((a) => [a.row.id, a.number]), [['y', 2], ['x', 1]]);
+});

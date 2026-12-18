@@ -44,7 +44,6 @@ async function installGithubGrade(page: any) {
           { score: 90, feedback: 'You explained the guard clause.' },
           { score: 50, feedback: 'You missed the status code.' },
         ],
-        feedback: '#### Summary\nGood understanding overall.\n\n#### Question 1 · 90/100\nWhy does validMove return early?\n\n> It stops on empty squares.\n\nYou explained the guard clause.',
         commitSha: SHA,
       },
     });
@@ -74,9 +73,10 @@ test('github-questions: generate questions about the repo, answer them, and get 
   await expect(card.getByText('1 of 2 attempts used')).toBeVisible();
   expect(requests[0]).toMatchObject({ mode: 'questions', url: 'https://github.com/learner/chess', questionCount: 2, previousQuestions: [] });
 
-  // Every question needs an answer before submitting.
-  const submit = card.getByRole('button', { name: 'Submit answers' });
-  await expect(submit).toBeDisabled();
+  // The main button is Next question (enabled once this question is answered) until the last one.
+  const nextQuestion = card.getByRole('button', { name: 'Next question' });
+  await expect(nextQuestion).toBeDisabled();
+  await expect(card.getByRole('button', { name: 'Submit answers' })).toHaveCount(0);
   const first = card.getByRole('textbox', { name: 'Answer to question 1' });
   await first.focus();
   await first.evaluate((el: HTMLTextAreaElement) => {
@@ -86,21 +86,44 @@ test('github-questions: generate questions about the repo, answer them, and get 
   });
   await first.fill('It stops on empty squares.');
   await expect(card.getByText('1 of 2 answered')).toBeVisible();
-  await card.getByRole('tab', { name: 'Question 2' }).click();
+  await expect(nextQuestion).toBeEnabled();
+  await nextQuestion.click();
   await expect(card.getByRole('tabpanel', { name: 'Question 2 of 2' })).toBeVisible();
+  const submit = card.getByRole('button', { name: 'Submit answers' });
+  await expect(submit).toBeDisabled();
+  await expect(nextQuestion).toHaveCount(0);
   await expect(card.getByText('src/Server.java')).toBeVisible();
   await card.getByRole('textbox', { name: 'Answer to question 2' }).fill('It returns a 400 error.');
   // The step tabs show which questions are answered and jump between them; answers are kept.
   await card.getByRole('tab', { name: 'Question 1 (answered)' }).click();
   await expect(card.getByRole('textbox', { name: 'Answer to question 1' })).toHaveValue('It stops on empty squares.');
+  await card.getByRole('tab', { name: 'Question 2 (answered)' }).click();
+  await expect(submit).toBeEnabled();
+
+  // Leaving the page (window blur → focus) is tallied for staff, beside the drafts.
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('blur')); // the same leave
+    window.dispatchEvent(new Event('focus'));
+  });
+  const focusTally = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith('masteryls:githubAnswers:') && k.endsWith(':focus'));
+    return key ? JSON.parse(localStorage.getItem(key) || '{}') : null;
+  });
+  expect(focusTally).toMatchObject({ leaveCount: 1, awayStartedAt: null });
 
   // Unsent answers are kept in browser storage for this attempt.
-  const drafts = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('masteryls:githubAnswers:')).length);
+  const drafts = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('masteryls:githubAnswers:') && !k.endsWith(':focus')).length);
   expect(drafts).toBe(1);
 
+  const gradedRow = page.waitForRequest((request) => /functions\/v1\/progressrecord/.test(request.url()) && (request.postData() || '').includes('"state":"graded"'));
   await submit.click();
+  const gradedDetails = JSON.parse((await gradedRow).postData() || '{}').details;
+  expect(gradedDetails).toMatchObject({ leftPageCount: 1, awaySeconds: expect.any(Number), elapsedSeconds: expect.any(Number), generatedAt: expect.any(String) });
   await expect(card.getByText('Question 1 · 90/100')).toBeVisible();
   await expect(card.getByText('You explained the guard clause.')).toBeVisible();
+  // The report shows the code each question was about (built from the saved questions).
+  await expect(card.getByTestId('interaction-feedback-body').locator('pre')).toContainText('if (piece == null) return false;');
   // The report scrolls inside a capped box rather than taking over the topic.
   expect(await card.getByTestId('interaction-feedback-body').evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
   expect(requests[1]).toMatchObject({ mode: 'answers', commitSha: SHA, questionsToken: 'signed-token', answers: ['It stops on empty squares.', 'It returns a 400 error.'] });
@@ -164,19 +187,26 @@ test('github-questions: staff see each answer with its score, feedback, and the 
             state: 'graded',
             url: 'https://github.com/sally/chess',
             commitSha: SHA,
-            attempt: 1,
-            questions: [{ question: 'Why does validMove return early?', file: 'src/Game.java' }],
+            attempt: 2,
+            questions: [{ question: 'Why does validMove return early?', file: 'src/Game.java', excerpt: 'if (piece == null) return false;' }],
             answers: [{ text: 'It stops on empty squares.', pasteCount: 1, pastedWords: 3 }],
             results: [{ score: 90, feedback: 'You explained the guard clause.' }],
             percentCorrect: 90,
             feedback: '#### Summary\nGood.',
+            summary: 'Good understanding of move validation.',
             pasteCount: 1,
             pastedWords: 3,
             responseWords: 5,
+            leftPageCount: 2,
+            awaySeconds: 95,
+            elapsedSeconds: 754,
           },
         },
+        // An earlier attempt by the same learner (its questions row and its graded row).
+        { id: 'row-0g', createdAt: '2026-01-01T00:10:00Z', userId: 'afcfefde-6cab-4d49-bdf8-375972c6de3e', interactionId, type: 'quizSubmit', details: { type: 'github-questions', state: 'graded', attempt: 1, url: 'https://github.com/sally/chess', commitSha: SHA, questions: [{ question: 'An older question?', file: '' }], answers: [{ text: 'Older answer.' }], results: [{ score: 30, feedback: 'Not quite.' }], percentCorrect: 30, feedback: 'x', summary: 'First try.' } },
+        { id: 'row-0q', createdAt: '2026-01-01T00:00:00Z', userId: 'afcfefde-6cab-4d49-bdf8-375972c6de3e', interactionId, type: 'quizSubmit', details: { type: 'github-questions', state: 'answering', attempt: 1, questions: [{ question: 'An older question?' }] } },
       ],
-      headers: { 'content-range': '0-0/1' },
+      headers: { 'content-range': '0-2/3' },
     });
   });
   await navigateToCourse(page);
@@ -187,10 +217,31 @@ test('github-questions: staff see each answer with its score, feedback, and the 
   const response = card.getByTestId('github-question-response');
   await expect(response).toContainText('Why does validMove return early?');
   await expect(response).toContainText('90/100');
+  await expect(response).toContainText('if (piece == null) return false;');
   await expect(response).toContainText('It stops on empty squares.');
   await expect(response).toContainText('pasted ×1');
   await expect(response).toContainText('You explained the guard clause.');
   await expect(card.getByTestId('interview-paste-chip')).toContainText('1 paste · 3 of 5 words');
+  await expect(card.getByTestId('left-page-chip')).toContainText('Left page ×2 · 1m away');
+  await expect(card.getByTestId('elapsed-chip')).toContainText('Took 12m');
+  // The summary appears once, above the questions; the full report isn't repeated as a Feedback block.
+  await expect(card.getByTestId('github-questions-summary')).toContainText('Good understanding of move validation.');
+  await expect(card.getByText('Feedback', { exact: true })).toHaveCount(0);
+
+  // The learner's earlier attempts can be paged through, newest first.
+  await expect(card.getByTestId('review-attempt')).toHaveText('Attempt 2 of 2');
+  await expect(card.getByRole('button', { name: 'Next attempt' })).toBeDisabled();
+  await expect(card.getByTestId('review-attempt-score')).toHaveText('90%');
+  await expect(card.getByText('Score: 90%')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Previous attempt' }).click();
+  await expect(card.getByTestId('review-attempt')).toHaveText('Attempt 1 of 2');
+  await expect(card.getByTestId('review-attempt-score')).toHaveText('30%');
+  await expect(card.getByTestId('github-question-response')).toContainText('An older question?');
+  await expect(card.getByTestId('github-question-response')).toContainText('30/100');
+  await expect(card.getByTestId('github-questions-summary')).toContainText('First try.');
+  await expect(card.getByRole('button', { name: 'Previous attempt' })).toBeDisabled();
+  await card.getByRole('button', { name: 'Next attempt' }).click();
+  await expect(card.getByTestId('review-attempt')).toHaveText('Attempt 2 of 2');
   await expect(card.getByText(`@ ${SHA.slice(0, 7)}`)).toBeVisible();
 });
 

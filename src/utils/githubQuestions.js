@@ -3,6 +3,7 @@
 // function's `questions` / `answers` modes). The interaction's saved state is its latest quizSubmit
 // row: `state: 'answering'` (questions generated, not yet graded) or `state: 'graded'`.
 import { countWords, messagePasteFields } from './pasteStats.js';
+import { unescapeDoubleEscapedText } from './escapedMarkdown.js';
 
 export const DEFAULT_QUESTION_COUNT = 3;
 
@@ -116,4 +117,96 @@ export function attemptOptionLabel(attempt, { latest = false } = {}) {
   const score = Number(attempt.details?.percentCorrect);
   if (Number.isFinite(score)) parts.push(`${Math.round(score)}`);
   return `${parts.join(' · ')}${latest ? ' (latest)' : ''}`;
+}
+
+// ---- Staff-only integrity signals while answering: leaving the page and time taken.
+// A "leave" is one stretch where the page was hidden or the browser window lost focus. The tally
+// lives in browser storage beside the drafts so a reload (itself a leave) doesn't reset it.
+
+export function emptyFocusTally() {
+  return { leaveCount: 0, awaySeconds: 0, awayStartedAt: null };
+}
+
+export function focusTallyKey(draftKey) {
+  return draftKey ? `${draftKey}:focus` : null;
+}
+
+export function readFocusTally(storage, key) {
+  if (!storage || !key) return emptyFocusTally();
+  try {
+    const parsed = JSON.parse(storage.getItem(key) || 'null');
+    if (!parsed) return emptyFocusTally();
+    return { leaveCount: Math.max(0, Number(parsed.leaveCount) || 0), awaySeconds: Math.max(0, Number(parsed.awaySeconds) || 0), awayStartedAt: Number(parsed.awayStartedAt) || null };
+  } catch {
+    return emptyFocusTally();
+  }
+}
+
+export function writeFocusTally(storage, key, tally) {
+  if (!storage || !key) return;
+  try {
+    storage.setItem(key, JSON.stringify(tally));
+  } catch {
+    // storage unavailable: the tally still counts in memory
+  }
+}
+
+// The learner left: count it once, however many blur/hidden events fire for the same stretch.
+export function startAway(tally, now) {
+  if (tally.awayStartedAt) return tally;
+  return { ...tally, leaveCount: tally.leaveCount + 1, awayStartedAt: now };
+}
+
+// The learner came back: add the time away.
+export function endAway(tally, now) {
+  if (!tally.awayStartedAt) return tally;
+  return { ...tally, awaySeconds: tally.awaySeconds + Math.max(0, Math.round((now - tally.awayStartedAt) / 1000)), awayStartedAt: null };
+}
+
+// The fields stored on the graded row: leaving-the-page totals and how long the attempt took
+// (questions generated → answers submitted). Unknown values are omitted.
+export function attemptIntegrityFields(tally, { generatedAt, submittedAt }) {
+  const closed = endAway(tally || emptyFocusTally(), submittedAt);
+  const fields = { leftPageCount: closed.leaveCount, awaySeconds: closed.awaySeconds, submittedAt: new Date(submittedAt).toISOString() };
+  const started = generatedAt ? Date.parse(generatedAt) : NaN;
+  if (Number.isFinite(started) && submittedAt >= started) fields.elapsedSeconds = Math.round((submittedAt - started) / 1000);
+  return fields;
+}
+
+// The graded report for a github-questions attempt: the summary, then each question with its file,
+// the code it was about, the learner's answer, and the feedback. Built once when the answers are
+// graded and saved as the attempt's `feedback` (shown to the learner and staff, and sent to Canvas).
+export function formatGithubQuestionsReport({ summary = '', questions = [], answers = [], results = [] }) {
+  const parts = [];
+  const lead = unescapeDoubleEscapedText(String(summary || '').trim());
+  if (lead) parts.push(`#### Summary\n${lead}`);
+  questions.forEach((q, i) => {
+    const r = results[i] || { score: 0, feedback: '' };
+    const text = String(typeof answers[i] === 'string' ? answers[i] : answers[i]?.text || '').trim();
+    const quoted = text ? text.split('\n').map((line) => `> ${line}`).join('\n') : '> _(no answer)_';
+    const code = q.excerpt ? `\n\n${fencedCode(q.excerpt, q.file)}` : '';
+    parts.push(`#### Question ${i + 1} · ${r.score}/100\n${q.question}${q.file ? `\n\n\`${q.file}\`` : ''}${code}\n\n${quoted}\n\n${unescapeDoubleEscapedText(String(r.feedback || ''))}`.trim());
+  });
+  return parts.join('\n\n');
+}
+
+// A Markdown code block for an excerpt. The fence is longer than any backtick run inside it, so
+// excerpts from Markdown files (which contain ``` themselves) can't break out of the block.
+export function fencedCode(code, file = '') {
+  const text = String(code ?? '').replace(/\s+$/, '');
+  const longestRun = Math.max(0, ...(text.match(/`+/g) || []).map((run) => run.length));
+  const fence = '`'.repeat(Math.max(3, longestRun + 1));
+  const ext = String(file || '').split('.').pop();
+  const lang = /^[a-z0-9]+$/i.test(ext || '') && ext !== file ? ext.toLowerCase() : '';
+  return `${fence}${lang}\n${text}\n${fence}`;
+}
+
+// One learner's attempts at a GitHub interaction for the staff review, newest first. A
+// github-questions attempt writes two rows (questions generated, then graded), so older
+// `answering` rows are dropped; the newest row is kept even when it's still being answered.
+export function learnerAttemptRows(rows, userId) {
+  const mine = (Array.isArray(rows) ? rows : []).filter((row) => row?.userId === userId).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const kept = mine.filter((row, index) => index === 0 || row.details?.state !== 'answering');
+  const total = kept.length;
+  return kept.map((row, index) => ({ row, number: Number(row.details?.attempt) || total - index }));
 }

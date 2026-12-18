@@ -627,7 +627,9 @@ Notes:
 - The questions are tied to the commit they were written from, and grading only accepts the question set the server issued, so changing the questions in the browser doesn't work.
 - Unsent answers are kept in the learner's browser, so a reload doesn't lose them.
 - Learners (and staff observing them) can reopen the feedback from any earlier graded attempt with the **Attempt** menu above the feedback. This also works for `github-submission`.
+- In **Show learner responses**, the arrows beside **Attempt N of M** step through each learner's earlier attempts (also for `github-submission`).
 - Like the interview, MasteryLS records how much of each answer was pasted. Only staff see it, under **Show learner responses**, along with each question, answer, score, and feedback.
+- MasteryLS also records how many times the learner left the page while answering (switched tabs, switched windows, or reloaded) and the total time away, plus how long the attempt took from generating the questions to submitting the answers. These show as staff-only chips ("Left page ×2 · 1m away", "Took 12m") under **Show learner responses**. Moving to another page of the course isn't counted, and the time taken includes any time away.
 
 ## 8) Course Settings (Detailed, including Repair tools)
 
