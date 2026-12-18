@@ -113,7 +113,7 @@ export function normalizeInteractionIds(markdown, generateId = () => crypto.rand
   });
 }
 
-// GitHub reviews and question reports run long; their feedback scrolls inside a capped box so the
+// GitHub, file, and URL reviews run long; their feedback scrolls inside a capped box so the
 // interaction doesn't take over the topic.
 const GITHUB_INTERACTION_TYPES = new Set(['github-submission', 'github-questions']);
 
@@ -121,8 +121,11 @@ export function isGithubInteractionType(type) {
   return GITHUB_INTERACTION_TYPES.has(type);
 }
 
+// File and URL reviews can be just as long.
+const SCROLLING_FEEDBACK_INTERACTION_TYPES = new Set([...GITHUB_INTERACTION_TYPES, 'file-submission', 'url-submission']);
+
 export function hasScrollingFeedback(type) {
-  return isGithubInteractionType(type);
+  return SCROLLING_FEEDBACK_INTERACTION_TYPES.has(type);
 }
 
 export const SCROLLING_FEEDBACK_CLASSES = 'max-h-[32rem] overflow-y-auto [scrollbar-gutter:stable] pr-2';

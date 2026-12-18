@@ -82,9 +82,11 @@ test('normalizeInteractionIds preserves existing UUID id', () => {
   assert.match(normalized, /"id":"a3b2a9f8-25e3-4ca4-8cca-42f3eb20537e"/);
 });
 
-test('only GitHub interactions scroll their long feedback', () => {
+test('GitHub, file, and URL interactions scroll their long feedback', () => {
   assert.equal(hasScrollingFeedback('github-submission'), true);
   assert.equal(hasScrollingFeedback('github-questions'), true);
+  assert.equal(hasScrollingFeedback('file-submission'), true);
+  assert.equal(hasScrollingFeedback('url-submission'), true);
   assert.equal(hasScrollingFeedback('essay'), false);
   assert.equal(hasScrollingFeedback(undefined), false);
 });
