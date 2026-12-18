@@ -114,9 +114,6 @@ jobs:
             echo "- **Site:** $PAGE_URL"
             echo "- **GitHub release:** $RELEASE_URL"
             echo "- **Source commit:** [$SOURCE_SHA](https://github.com/$GITHUB_REPOSITORY/commit/$SOURCE_SHA)"
-            if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-              echo "- **Triggered by:** Manual workflow dispatch"
-            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Annotate deployment in Grafana
