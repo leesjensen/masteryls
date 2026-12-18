@@ -8,6 +8,9 @@ import LikertInteraction from './likertInteraction';
 import FileInteraction from './fileInteraction';
 import UrlInteraction from './urlInteraction';
 import GithubInteraction from './githubInteraction';
+import GithubQuestionsInteraction from './githubQuestionsInteraction';
+import { answerRecords, askedQuestions, attemptsUsed, canStartAttempt, clearAnswerDrafts, maxAttemptsFrom, questionCountFrom } from '../../../utils/githubQuestions';
+import { browserDraftStorage } from '../../../utils/chatDraft';
 import TeachingInteraction from './teachingInteraction';
 import WebPageInteraction from './webPageInteraction';
 import AiWebPageInteraction from './aiWebPageInteraction';
@@ -15,7 +18,7 @@ import InteractionFeedback from './interactionFeedback';
 import InteractionResponseReview from './InteractionResponseReview.jsx';
 import { updateInteractionProgress, getInteractionProgress, useInteractionProgressStore } from './interactionProgressStore';
 import { formatFileSize } from '../../../utils/utils';
-import { isSubmittableInteractionType, parseInteractionMeta, getInteractionPrecedingContent } from '../../../utils/interactionMeta';
+import { isSubmittableInteractionType, parseInteractionMeta, getInteractionPrecedingContent, isGithubInteractionType } from '../../../utils/interactionMeta';
 import { validateSubmittedUrl } from '../../../utils/urlValidation';
 import { buildInteractionAiContext } from '../../../utils/aiContext.js';
 import { resolveInteractionHref } from './interactionHrefResolver';
@@ -28,12 +31,21 @@ import OfflineNotice from '../../OfflineNotice.jsx';
 // effect depends on previewFileUrls by reference.
 const EMPTY_PREVIEW_FILE_URLS = {};
 
-function InteractionCard({ meta, body, courseOps, courseId, topicId, controlJsx, isObserveReadOnly, isUnauthenticatedReadOnly, isOfflineReadOnly, instructionState, isCourseLinkedToGradebook, canSubmitToCanvasGradebook, onSyncGrade, getSubmissionFileUrl, toBoolean }) {
+function InteractionCard({ meta, body, courseOps, courseId, topicId, enrollmentId, controlJsx, isObserveReadOnly, isUnauthenticatedReadOnly, isOfflineReadOnly, instructionState, isCourseLinkedToGradebook, canSubmitToCanvasGradebook, onSyncGrade, getSubmissionFileUrl, toBoolean }) {
   const progress = useInteractionProgressStore(meta.id) || {};
   const isEvaluating = progress?.evaluationState === 'loading';
   const s = isEvaluating ? 'interaction-active-border border-transparent bg-gray-50' : progress && progress.feedback ? 'ring-2 ring-blue-400 bg-gray-50' : 'bg-blue-50';
   const isInteractionReadOnly = isObserveReadOnly || isUnauthenticatedReadOnly;
   const allowsGradebookSubmit = toBoolean(meta.syncGrade, false) && isCourseLinkedToGradebook && canSubmitToCanvasGradebook && !isInteractionReadOnly;
+  // GitHub interactions let the learner (or an observer) look back at earlier graded attempts.
+  // courseOps is read through a ref so a new courseOps object doesn't trigger a reload.
+  const courseOpsRef = React.useRef(courseOps);
+  courseOpsRef.current = courseOps;
+  const loadAttempts = React.useCallback(async () => {
+    const result = await courseOpsRef.current.getProgress({ interactionId: meta.id, enrollmentId, types: ['quizSubmit'], limit: 50 });
+    return result?.data || [];
+  }, [meta.id, enrollmentId]);
+  const canLoadAttempts = isGithubInteractionType(meta.type) && Boolean(enrollmentId) && !isOfflineReadOnly;
   const renderedControl = React.isValidElement(controlJsx) && allowsGradebookSubmit ? React.cloneElement(controlJsx, { submitLabel: 'Get feedback' }) : controlJsx;
 
   return (
@@ -56,7 +68,7 @@ function InteractionCard({ meta, body, courseOps, courseId, topicId, controlJsx,
           <fieldset disabled={isInteractionReadOnly} className={`space-y-3 ${isInteractionReadOnly ? 'opacity-70' : ''}`.trim()}>
             {renderedControl}
           </fieldset>
-          {instructionState !== 'exam' && meta.type !== 'survey' && meta.type !== 'likert' && <InteractionFeedback quizId={meta.id} onSyncGrade={onSyncGrade} getSubmissionFileUrl={getSubmissionFileUrl} isCourseLinkedToGradebook={isCourseLinkedToGradebook} canSubmitToGradebook={canSubmitToCanvasGradebook && !isInteractionReadOnly} />}
+          {instructionState !== 'exam' && meta.type !== 'survey' && meta.type !== 'likert' && <InteractionFeedback quizId={meta.id} loadAttempts={canLoadAttempts ? loadAttempts : null} onSyncGrade={onSyncGrade} getSubmissionFileUrl={getSubmissionFileUrl} isCourseLinkedToGradebook={isCourseLinkedToGradebook} canSubmitToGradebook={canSubmitToCanvasGradebook && !isInteractionReadOnly} />}
           <InteractionResponseReview courseOps={courseOps} courseId={courseId} topicId={topicId} interactionId={meta.id} interactionType={meta.type} body={body} canObserve={!isObserveReadOnly} />
         </>
       )}
@@ -169,7 +181,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
       return React.cloneElement(controlJsx, { key: meta.id || meta.title });
     }
 
-    return <InteractionCard key={meta.id} meta={meta} body={interactionBody} courseOps={courseOps} courseId={learningSession?.course?.id} topicId={learningSession?.topic?.id} controlJsx={controlJsx} isObserveReadOnly={isObserveReadOnly} isUnauthenticatedReadOnly={isUnauthenticatedReadOnly} isOfflineReadOnly={isOfflineReadOnly} instructionState={instructionState} isCourseLinkedToGradebook={isCourseLinkedToGradebook} canSubmitToCanvasGradebook={canSubmitToCanvasGradebook} onSyncGrade={syncGradeToCanvas} getSubmissionFileUrl={courseOps.getSubmissionFileUrl} toBoolean={toBoolean} />;
+    return <InteractionCard key={meta.id} meta={meta} body={interactionBody} courseOps={courseOps} courseId={learningSession?.course?.id} topicId={learningSession?.topic?.id} enrollmentId={learningSession?.enrollment?.id} controlJsx={controlJsx} isObserveReadOnly={isObserveReadOnly} isUnauthenticatedReadOnly={isUnauthenticatedReadOnly} isOfflineReadOnly={isOfflineReadOnly} instructionState={instructionState} isCourseLinkedToGradebook={isCourseLinkedToGradebook} canSubmitToCanvasGradebook={canSubmitToCanvasGradebook} onSyncGrade={syncGradeToCanvas} getSubmissionFileUrl={courseOps.getSubmissionFileUrl} toBoolean={toBoolean} />;
   }
 
   function generateInteractionComponent(meta, interactionBody) {
@@ -187,6 +199,8 @@ export default function InteractionInstruction({ courseOps, learningSession, use
       return <UrlInteraction id={meta.id} body={interactionBody} validateUrl={toBoolean(meta.validateUrl, false)} urlPrompt={meta.urlPrompt || ''} gradingCriteria={meta.gradingCriteria || ''} />;
     } else if (meta.type === 'github-submission') {
       return <GithubInteraction id={meta.id} body={interactionBody} />;
+    } else if (meta.type === 'github-questions') {
+      return <GithubQuestionsInteraction id={meta.id} body={interactionBody} questionCount={questionCountFrom(meta)} maxAttempts={maxAttemptsFrom(meta)} enrollmentId={learningSession?.enrollment?.id} persistDrafts={!isObserveReadOnly} onGenerate={(url) => onGenerateGithubQuestions(meta, interactionBody, url)} onSubmitAnswers={(drafts, draftKey) => onSubmitGithubAnswers(meta, interactionBody, drafts, draftKey)} />;
     } else if (meta.type === 'teaching') {
       return <TeachingInteraction id={meta.id} activityTitle={meta.title} body={interactionBody} getTopicMarkdown={loadTopicMarkdown} getAiContext={() => interactionAiContext(meta.id)} />;
     } else if (meta.type === 'prompt') {
@@ -740,6 +754,82 @@ export default function InteractionInstruction({ courseOps, learningSession, use
       updateInteractionProgress(id, details);
       await courseOps.addProgress(null, id, 'quizSubmit', 0, details);
       return 0;
+    }
+  }
+
+  // github-questions, step 1: read the repository at its latest commit and generate questions about
+  // it. The row saved here (`state: 'answering'`) restores the questions after a reload; it carries
+  // the previous attempt's score forward so starting a new attempt doesn't drop the learner's mastery.
+  async function onGenerateGithubQuestions(meta, body, url) {
+    const id = meta.id;
+    const previous = getInteractionProgress(id) || {};
+    const maxAttempts = maxAttemptsFrom(meta);
+    if (!url || !canStartAttempt(previous, maxAttempts)) return;
+    const gradingCriteria = String(meta.gradingCriteria || '').trim();
+    if (!gradingCriteria) {
+      updateInteractionProgress(id, { ...previous, questionsError: 'No grading criteria configured for this activity.' });
+      return;
+    }
+    updateInteractionProgress(id, { ...previous, url, evaluationState: 'loading', evaluationStartedAt: Date.now(), questionsError: null });
+    try {
+      const context = await interactionAiContext(id);
+      const result = await courseOps.getGithubQuestions({ title: meta.title, body, url, gradingCriteria, questionCount: questionCountFrom(meta), previousQuestions: askedQuestions(previous) }, context);
+      const details = {
+        type: meta.type,
+        state: 'answering',
+        url,
+        commitSha: result.commitSha,
+        branch: result.branch,
+        questions: result.questions,
+        questionsToken: result.questionsToken,
+        attempt: attemptsUsed(previous) + 1,
+        askedQuestions: askedQuestions(previous),
+        ...(Number.isFinite(Number(previous.percentCorrect)) ? { percentCorrect: Number(previous.percentCorrect) } : {}),
+        syncGrade: toBoolean(meta.syncGrade, false),
+        autoGrade: toBoolean(meta.autoGrade, false),
+      };
+      updateInteractionProgress(id, details);
+      await courseOps.addProgress(null, id, 'quizSubmit', 0, details);
+    } catch (error) {
+      updateInteractionProgress(id, { ...previous, url, evaluationState: null, questionsError: `Couldn't generate questions: ${error?.message || String(error)}` });
+    }
+  }
+
+  // github-questions, step 2: grade the answers against the commit the questions were written from.
+  async function onSubmitGithubAnswers(meta, body, drafts, draftKey) {
+    const id = meta.id;
+    const current = getInteractionProgress(id) || {};
+    if (current.state !== 'answering') return;
+    const { answers, pasteCount, pastedWords, responseWords } = answerRecords(drafts, current.questions.length);
+    updateInteractionProgress(id, { ...current, evaluationState: 'loading', evaluationStartedAt: Date.now(), questionsError: null });
+    try {
+      const context = await interactionAiContext(id);
+      const result = await courseOps.gradeGithubAnswers({ title: meta.title, body, url: current.url, gradingCriteria: String(meta.gradingCriteria || '').trim(), commitSha: current.commitSha, questions: current.questions, questionsToken: current.questionsToken, answers: answers.map((a) => a.text) }, context);
+      const details = {
+        type: meta.type,
+        state: 'graded',
+        url: current.url,
+        commitSha: current.commitSha,
+        branch: current.branch,
+        questions: current.questions,
+        answers,
+        results: result.results,
+        summary: result.summary,
+        percentCorrect: Number(result.percentCorrect) || 0,
+        feedback: result.feedback,
+        attempt: current.attempt,
+        askedQuestions: askedQuestions(current),
+        pasteCount,
+        pastedWords,
+        responseWords,
+        syncGrade: current.syncGrade,
+        autoGrade: current.autoGrade,
+      };
+      updateInteractionProgress(id, details);
+      await courseOps.addProgress(null, id, 'quizSubmit', 0, details);
+      clearAnswerDrafts(browserDraftStorage(), draftKey);
+    } catch (error) {
+      updateInteractionProgress(id, { ...current, evaluationState: null, questionsError: `Couldn't grade your answers: ${error?.message || String(error)}` });
     }
   }
 

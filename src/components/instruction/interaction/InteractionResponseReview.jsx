@@ -1,4 +1,6 @@
 import React from 'react';
+import PasteChip from '../interview/pasteChip';
+import { hasScrollingFeedback, SCROLLING_FEEDBACK_CLASSES } from '../../../utils/interactionMeta';
 import { unescapeDoubleEscapedText } from '../../../utils/escapedMarkdown';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -255,6 +257,10 @@ function ResponseDetails({ response, interactionType, body, getSubmissionFileUrl
     );
   }
 
+  if (type === 'github-questions') {
+    return <GithubQuestionsResponse details={details} />;
+  }
+
   if (type === 'teaching') {
     const messages = Array.isArray(details.messages) ? details.messages : [];
     return (
@@ -277,6 +283,53 @@ function ResponseDetails({ response, interactionType, body, getSubmissionFileUrl
   }
 
   return <ResponseText label="Response details" value={JSON.stringify(details, null, 2)} />;
+}
+
+// Staff view of a github-questions attempt: the repository/commit, each question with the learner's
+// answer and (once graded) its score and feedback, and the staff-only paste summary.
+function GithubQuestionsResponse({ details }) {
+  const questions = Array.isArray(details.questions) ? details.questions : [];
+  const answers = Array.isArray(details.answers) ? details.answers : [];
+  const results = Array.isArray(details.results) ? details.results : [];
+  const graded = details.state === 'graded';
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-gray-700">
+        {details.url && (
+          <a href={details.url} target="_blank" rel="noreferrer" className="break-all text-blue-700 hover:underline">
+            {details.url}
+          </a>
+        )}
+        {details.commitSha && <span className="font-mono text-xs text-gray-500">@ {String(details.commitSha).slice(0, 7)}</span>}
+        {details.attempt ? <span className="text-xs text-gray-500">Attempt {details.attempt}</span> : null}
+        {graded && <PasteChip pasteCount={details.pasteCount ?? null} pastedWords={details.pastedWords ?? null} responseWords={details.responseWords ?? null} />}
+      </div>
+      {!graded && <p className="text-sm italic text-gray-600">Questions generated; the learner hasn't submitted answers yet.</p>}
+      <ol className="space-y-3">
+        {questions.map((question, index) => {
+          const answer = answers[index] || {};
+          const result = results[index];
+          return (
+            <li key={index} data-testid="github-question-response" className="rounded border border-gray-200 bg-white p-3 text-sm">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="font-semibold text-gray-900">Question {index + 1}</span>
+                {result && <span className="tabular-nums text-gray-700">{result.score}/100</span>}
+              </div>
+              <div className="text-gray-800">{question.question}</div>
+              {question.file && <div className="mt-1 font-mono text-xs text-gray-500">{question.file}</div>}
+              {graded && (
+                <div className="mt-2 max-h-[12.5rem] overflow-y-auto whitespace-pre-wrap rounded border border-blue-100 bg-blue-50 px-2 py-1 text-gray-800">
+                  {answer.text || 'No answer.'}
+                  {answer.pasteCount ? <span className="ml-2 text-xs text-amber-700">(pasted ×{answer.pasteCount})</span> : null}
+                </div>
+              )}
+              {result?.feedback && <div className="mt-2 text-gray-600">{result.feedback}</div>}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
 }
 
 function ResponseText({ label, value }) {
@@ -406,7 +459,9 @@ export default function InteractionResponseReview({ courseOps, courseId, topicId
                   {details.feedback && (
                     <div className="markdown-body mt-3 border-t border-indigo-100 pt-3 text-sm">
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Feedback</div>
-                      <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]}>{unescapeDoubleEscapedText(details.feedback)}</ReactMarkdown>
+                      <div className={hasScrollingFeedback(details.type) ? SCROLLING_FEEDBACK_CLASSES : ''}>
+                        <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]}>{unescapeDoubleEscapedText(details.feedback)}</ReactMarkdown>
+                      </div>
                     </div>
                   )}
                 </div>

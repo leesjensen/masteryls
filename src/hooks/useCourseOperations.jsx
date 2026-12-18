@@ -1643,6 +1643,16 @@ ${topicDescription || 'overview content placeholder'}`;
     });
   }
 
+  // github-questions: AI-written questions about the learner's own repository (pinned to its latest
+  // commit and signed by the edge function), then grading of the learner's answers to them.
+  async function getGithubQuestions({ title, body, url, gradingCriteria, questionCount, previousQuestions = [] }, context = null) {
+    return service.makeGithubGradeRequest({ mode: 'questions', url, title, body, gradingCriteria, questionCount, previousQuestions, ...githubGradeContextFields(context) });
+  }
+
+  async function gradeGithubAnswers({ title, body, url, gradingCriteria, commitSha, questions, questionsToken, answers }, context = null) {
+    return service.makeGithubGradeRequest({ mode: 'answers', url, title, body, gradingCriteria, commitSha, questions, questionsToken, answers, ...githubGradeContextFields(context) });
+  }
+
   async function getFileInteractionFeedback(data, gradingCriteria, context = null) {
     return aiFileInteractionFeedbackGenerator({ ...data, gradingCriteria }, user, context);
   }
@@ -3435,6 +3445,8 @@ ${topicDescription || 'overview content placeholder'}`;
     getAiWebPageFeedback,
     getCriteriaTargetFeedback,
     getGithubInteractionFeedback,
+    getGithubQuestions,
+    gradeGithubAnswers,
     getFileInteractionFeedback,
     getAiWebPageResponse,
     validateUrlFromServer,

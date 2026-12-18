@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { extractInteractionMetas, getInteractionPrecedingContent, isSubmittableInteractionType, topicContentForAi, normalizeInteractionIds, parseInteractionMeta } from './interactionMeta.js';
+import { extractInteractionMetas, getInteractionPrecedingContent, isSubmittableInteractionType, topicContentForAi, normalizeInteractionIds, parseInteractionMeta, hasScrollingFeedback } from './interactionMeta.js';
 
 test('topicContentForAi keeps markdown structure but removes images and interaction blocks', () => {
   const md = `# Heading\n\nSome **bold** text and a [link](http://x).\n\n![alt](http://img.png)\n\n- bullet one\n\n\`\`\`js\nconst x = 1;\n\`\`\`\n\n\`\`\`masteryls\n{"id":"a"}\nquestion?\n\`\`\`\n`;
@@ -80,4 +80,11 @@ test('normalizeInteractionIds preserves existing UUID id', () => {
   const normalized = normalizeInteractionIds(markdown, () => '11111111-2222-4333-8abc-999999999999');
 
   assert.match(normalized, /"id":"a3b2a9f8-25e3-4ca4-8cca-42f3eb20537e"/);
+});
+
+test('only GitHub interactions scroll their long feedback', () => {
+  assert.equal(hasScrollingFeedback('github-submission'), true);
+  assert.equal(hasScrollingFeedback('github-questions'), true);
+  assert.equal(hasScrollingFeedback('essay'), false);
+  assert.equal(hasScrollingFeedback(undefined), false);
 });

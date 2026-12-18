@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bold, Italic, Code, Heading2, Heading3, Table, List, ListOrdered, Link, Image as ImageIcon, CircleDot, SquareX, BookOpenCheck, FileUp, CloudUpload, ListChecks, TextSelect, Bot, WrapText, GitCompare, WandSparkles, ImagePlus, FileCode2, Globe, GraduationCap, SpellCheck, BarChart3, ScrollText } from 'lucide-react';
+import { Bold, Italic, Code, Heading2, Heading3, Table, List, ListOrdered, Link, Image as ImageIcon, CircleDot, SquareX, BookOpenCheck, FileUp, CloudUpload, ListChecks, TextSelect, Bot, WrapText, GitCompare, WandSparkles, ImagePlus, FileCode2, Globe, GraduationCap, SpellCheck, BarChart3, ScrollText, FolderGit2, MessageSquareCode } from 'lucide-react';
 import MonacoMarkdownEditor from '../../components/MonacoMarkdownEditor';
 import { aiQuizGenerator, aiSectionGenerator, aiGeneralPromptResponse, aiSelectedMarkdownModifier, aiImageGenerator, aiTopicReviewGenerator } from '../../ai/aiContentGenerator';
 import { IMAGE_STYLE_OPTIONS, IMAGE_STYLE_VISUAL } from '../../utils/imagePrompt.js';
@@ -881,6 +881,8 @@ const MarkdownEditor = React.forwardRef(function MarkdownEditor({ course, curren
           <EditorButton icon={GraduationCap} onClick={() => insertQuiz(defaultTeachingInteractionTemplate)} title="Teaching Interaction" />
           <EditorButton icon={FileUp} onClick={() => insertQuiz(defaultFileInteractionTemplate)} title="File Submission Quiz" />
           <EditorButton icon={CloudUpload} onClick={() => insertQuiz(defaultUrlInteractionTemplate)} title="URL Submission Quiz" />
+          <EditorButton icon={FolderGit2} onClick={() => insertQuiz(defaultGithubInteractionTemplate)} title="GitHub Submission (code review)" />
+          <EditorButton icon={MessageSquareCode} onClick={() => insertQuiz(defaultGithubQuestionsInteractionTemplate)} title="GitHub Questions (explain your code)" />
           <EditorButton icon={Globe} onClick={() => insertQuiz(defaultWebPageInteractionTemplate)} title="Web Page Interaction" />
           <EditorButton icon={FileCode2} onClick={() => insertQuiz(defaultAiWebPageInteractionTemplate)} title="AI Web Page Interaction" />
           <div className="w-px h-4 bg-gray-300 mx-1 shrink-0"></div>
@@ -1003,6 +1005,20 @@ const defaultUrlInteractionTemplate = `
 \`\`\`masteryls
 {"id":"", "title":"URL submission", "type":"url-submission", "syncGrade":false, "autoGrade":false, "validateUrl":true, "gradingCriteria":"- Include a section named HTML Deliverable\\n- At least two completed checklist items are explained clearly", "urlPrompt":"Convert the user provided URL to create a URL that is the path to the raw GitHub content for the README.md file." }
 Simple **submission** by url
+\`\`\`
+`;
+
+const defaultGithubInteractionTemplate = `
+\`\`\`masteryls
+{"id":"", "title":"GitHub submission", "type":"github-submission", "syncGrade":false, "autoGrade":false, "gradingCriteria":"- README explains how to build and run the project\\n- Code is organized into clear modules\\n- Includes automated tests for core behavior" }
+Submit the URL of your **public** GitHub repository.
+\`\`\`
+`;
+
+const defaultGithubQuestionsInteractionTemplate = `
+\`\`\`masteryls
+{"id":"", "title":"Explain your code", "type":"github-questions", "questionCount":3, "syncGrade":false, "autoGrade":false, "gradingCriteria":"- How the main logic validates its input\\n- How the code is split into modules and why\\n- How errors are handled and reported" }
+Submit the URL of your **public** GitHub repository. You will get questions about your own code; answer them in your own words.
 \`\`\`
 `;
 

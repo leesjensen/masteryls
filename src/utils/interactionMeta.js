@@ -1,5 +1,5 @@
 const DEFAULT_INTERACTION_META = { id: undefined, title: '', type: 'multiple-choice' };
-const SUBMITTABLE_INTERACTION_TYPES = new Set(['multiple-choice', 'multiple-select', 'survey', 'likert', 'essay', 'file-submission', 'url-submission', 'github-submission', 'teaching', 'prompt', 'ai-web-page']);
+const SUBMITTABLE_INTERACTION_TYPES = new Set(['multiple-choice', 'multiple-select', 'survey', 'likert', 'essay', 'file-submission', 'url-submission', 'github-submission', 'github-questions', 'teaching', 'prompt', 'ai-web-page']);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function normalizeInteractionMetaJson(jsonText) {
@@ -112,3 +112,17 @@ export function normalizeInteractionIds(markdown, generateId = () => crypto.rand
     return `\`\`\`masteryls\n${newFenceBody}\`\`\``;
   });
 }
+
+// GitHub reviews and question reports run long; their feedback scrolls inside a capped box so the
+// interaction doesn't take over the topic.
+const GITHUB_INTERACTION_TYPES = new Set(['github-submission', 'github-questions']);
+
+export function isGithubInteractionType(type) {
+  return GITHUB_INTERACTION_TYPES.has(type);
+}
+
+export function hasScrollingFeedback(type) {
+  return isGithubInteractionType(type);
+}
+
+export const SCROLLING_FEEDBACK_CLASSES = 'max-h-[32rem] overflow-y-auto [scrollbar-gutter:stable] pr-2';

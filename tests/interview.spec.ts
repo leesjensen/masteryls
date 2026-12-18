@@ -591,7 +591,7 @@ test('interview: Observe from the evaluation review drops into that learner and 
   // Move to Sally, then observe her from the review affordance.
   await page.getByRole('button', { name: 'Next learner' }).click();
   await expect(page.getByTestId('review-learner-name')).toHaveText('Sally');
-  await page.getByRole('button', { name: 'Observe' }).click();
+  await page.getByRole('link', { name: 'Observe' }).click();
 
   // The classroom enters observe mode for that learner, and the staff-only review tab is
   // gone (the staff member is now scoped to the single observed learner).
@@ -648,7 +648,7 @@ test('interview: the evaluation review filters by learner', async ({ page }) => 
   await learnerFilter.fill('sal');
   await expect(page.getByTestId('review-learner-name')).toHaveText('Sally');
   await expect(page.getByText('1 of 1')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Observe' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Observe' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh evaluations' })).toHaveCount(0);
 
   // No match keeps the filter bar in place (focus stays in the box) and shows 0 of 0.

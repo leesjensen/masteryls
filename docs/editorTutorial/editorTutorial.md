@@ -183,6 +183,8 @@ The editor supports standard behaviors: selection editing, multi-cursor, undo/re
 - **Teaching**: inserts an AI teaching/conversation interaction (`teaching`) where learner responses are evaluated from the teaching dialogue.
 - **File Submission**: inserts a file upload submission interaction (`file-submission`) for deliverables like documents, code archives, or media.
 - **URL Submission**: inserts a URL-based submission interaction (`url-submission`) that can validate links and optionally grade via criteria.
+- **GitHub Submission**: inserts a repository code review (`github-submission`) graded against your criteria.
+- **GitHub Questions**: inserts questions about the learner's own repository (`github-questions`); their answers are graded.
 - **Web Page**: inserts an embeddable HTML interaction (`web-page`) using inline HTML or an external topic file.
 - **AI Web Page**: inserts a generation/edit/submit web-page workflow (`ai-web-page`) with optional AI prompting and rubric grading.
 
@@ -292,6 +294,7 @@ Every submission is recorded in the learner's progress history. Types marked **A
 | `file-submission` | Uploads one or more files | **AI** percent; 100% with no criteria | **AI** | Staff can open the uploaded files in the response review |
 | `url-submission` | Submits a link | Optional link check, then an **AI** grade of the page | **AI**; adds a note when a long page was only partly read | Set `validateUrl` to check the link works |
 | `github-submission` | Submits a GitHub repository link | **AI** grade of the repository's code | **AI**; names any files skipped because of size | |
+| `github-questions` | Submits a GitHub repository link, then answers questions about their own code | **AI** grade of the answers, checked against the code (mean of the per-question scores) | **AI**, per question, plus a summary | `questionCount` (default 3); optional `maxAttempts`; staff see each answer and a paste summary |
 | `ai-web-page` | Has the AI write HTML from a prompt, edits it, then submits | **AI** percent; 100% with no criteria | **AI** | Can only be resubmitted after the HTML changes |
 | `survey` | Picks options; several with `multipleSelect` | **Not graded** | "Submission recorded" | Staff see a summary of all answers |
 | `likert` | Rates several statements on a scale | Percent of statements answered, not what was chosen | A "received" message with the date | Measures completion |
@@ -574,9 +577,7 @@ What it does: Collects a public GitHub repository URL from the learner and grade
 
 The learner input is validated against the `https://github.com/owner/repo` form before submission is enabled.
 
-> [!NOTE]
->
-> There is no toolbar template button for GitHub submission. Author it by inserting a `masteryls` fence manually and giving it a unique `id` (UUID).
+Insert it with the **GitHub Submission** toolbar button (a folder icon), which also fills in a unique `id`.
 
 ````
 ```masteryls
@@ -597,6 +598,36 @@ Notes:
 
 - The repository must be publicly accessible for MasteryLS to read its files.
 - Grading is grounded strictly in the submitted repository's files; feedback cites real paths from the repo.
+
+### 7.13 GitHub questions
+
+What it does: Checks that learners understand the code in their own repository. The learner submits a public GitHub repository URL and presses **Generate questions**. MasteryLS reads the repository at its latest commit and the AI writes short-answer questions about the learner's actual code, each pointing to a file and quoting the code it asks about. The learner answers in their own words and presses **Submit answers**. The answers are graded against the same commit, with a score and feedback for each question; the overall score is the average. Use `github-submission` (7.12) when you want a code review instead.
+
+Insert it with the **GitHub Questions** toolbar button.
+
+````
+```masteryls
+{"id":"9c3f2a71-5d8e-4b6a-a1f0-2e7d4c9b8a13", "title":"Explain your chess server", "type":"github-questions", "questionCount":3, "maxAttempts":2, "syncGrade":true, "autoGrade":false, "gradingCriteria":"- How ChessService validates a move before applying it\n- How the DAO layer keeps SQL out of the services\n- How server errors become HTTP responses" }
+Submit your repository. You'll get questions about your own code; answer them in your own words.
+```
+````
+
+Parameters:
+
+- `type: "github-questions"`
+- `gradingCriteria` (string, required): what the questions cover. Each question targets one criterion.
+- `questionCount` (number): questions per attempt, default 3 (max 10).
+- `maxAttempts` (number): optional limit on attempts; without it, attempts are unlimited. Each attempt reads the latest commit and asks new questions; the latest graded attempt is the score.
+- `syncGrade` / `autoGrade` (bool): same gradebook behavior as other interactions.
+- Body is the instructions shown to the learner.
+
+Notes:
+
+- The repository must be public.
+- The questions are tied to the commit they were written from, and grading only accepts the question set the server issued, so changing the questions in the browser doesn't work.
+- Unsent answers are kept in the learner's browser, so a reload doesn't lose them.
+- Learners (and staff observing them) can reopen the feedback from any earlier graded attempt with the **Attempt** menu above the feedback. This also works for `github-submission`.
+- Like the interview, MasteryLS records how much of each answer was pasted. Only staff see it, under **Show learner responses**, along with each question, answer, score, and feedback.
 
 ## 8) Course Settings (Detailed, including Repair tools)
 

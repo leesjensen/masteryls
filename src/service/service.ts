@@ -1717,7 +1717,9 @@ class Service {
     return data;
   }
 
-  async makeGithubGradeRequest(params: { url: string; title?: string; body?: string; gradingCriteria: string; courseTitle?: string; audienceLevel?: string; topicTitle?: string; topicInstruction?: string; previousScore?: number; previousFeedback?: string }) {
+  // `mode`: 'review' (default, the code review), 'questions' (questions about the learner's code,
+  // pinned to the latest commit) or 'answers' (grades answers to a signed question set).
+  async makeGithubGradeRequest(params: { url: string; title?: string; body?: string; gradingCriteria: string; mode?: 'review' | 'questions' | 'answers'; questionCount?: number; previousQuestions?: string[]; commitSha?: string; questions?: any[]; questionsToken?: string; answers?: string[]; courseTitle?: string; audienceLevel?: string; topicTitle?: string; topicInstruction?: string; previousScore?: number; previousFeedback?: string }) {
     const { data, error } = await this.invokeEdge('githubgrade', {
       body: params,
     });

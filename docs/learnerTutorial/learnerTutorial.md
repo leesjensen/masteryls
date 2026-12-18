@@ -260,6 +260,19 @@ Some technical courses may ask you to submit a GitHub repository or GitHub URL. 
 
 <img src="githubInteraction.png" width="800" alt="Github interaction" />
 
+### GitHub questions
+
+Some activities ask questions about the code in your own repository.
+
+- Enter the URL of your public GitHub repository and click `Generate questions`.
+- Questions are shown one at a time. Use the numbered buttons to move between them; answered questions show a check mark. Read each question and the code it points to, then answer in your own words.
+- Click `Submit answers` to get a score and feedback for each answer.
+- If more attempts are allowed, `Start a new attempt` reads your latest code and asks new questions.
+
+Your unsent answers are saved in your browser, so reloading the page won't lose them.
+
+For GitHub submissions and GitHub questions, the `Attempt` menu at the top of the feedback lets you read the feedback from any earlier attempt. Your score is always the latest attempt.
+
 ### Teaching interaction
 
 Teaching interactions are conversational.

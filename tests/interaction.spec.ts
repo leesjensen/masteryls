@@ -178,7 +178,7 @@ Choose an answer
 
   // With no learner filter: the summary only, with no paging, Observe, or refresh button.
   await expect(interaction.getByRole('button', { name: 'Next learner' })).toHaveCount(0);
-  await expect(interaction.getByRole('button', { name: 'Observe' })).toHaveCount(0);
+  await expect(interaction.getByRole('link', { name: 'Observe' })).toHaveCount(0);
   await expect(interaction.getByRole('button', { name: 'Refresh responses' })).toHaveCount(0);
 
   // Typing part of a name or email keeps the matching learners and pages through their latest responses.
@@ -190,7 +190,7 @@ Choose an answer
   await expect(interaction.getByTestId('review-learner-name')).toHaveText('Bud');
   await expect(interaction.getByText('1 of 1')).toBeVisible();
   await expect(interaction.getByText('Score: 100%')).toBeVisible(); // his latest attempt, not the first
-  await expect(interaction.getByRole('button', { name: 'Observe' })).toBeVisible();
+  await expect(interaction.getByRole('link', { name: 'Observe' })).toBeVisible();
 
   // No match keeps the same controls (and focus) and shows 0 of 0.
   await learnerFilter.fill('zzz');
@@ -210,7 +210,7 @@ Choose an answer
 
   // Observe drops into the shown learner on this topic.
   await interaction.getByRole('searchbox', { name: 'Filter by learner' }).fill('sally');
-  await interaction.getByRole('button', { name: 'Observe' }).click();
+  await interaction.getByRole('link', { name: 'Observe' }).click();
   await expect(page.getByText(/Observe mode is active for/)).toBeVisible();
 });
 
