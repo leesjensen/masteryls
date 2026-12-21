@@ -16,6 +16,8 @@ import ProgressView from './views/progress/ProgressView.jsx';
 import AboutView from './views/about/aboutView.jsx';
 import DemoCoursesView from './views/demoCourses/demoCoursesView.jsx';
 import ErrorPage from './components/errorPage.jsx';
+import ServiceUnavailable from './components/serviceUnavailable.jsx';
+import { isEnrollmentLookupError } from './utils/enrollmentAccess.js';
 import { PwaStatusToasts } from './components/PwaInstallControls.jsx';
 import service from './service/service.js';
 import { OBSERVE_PARAM, readObserveParam } from './utils/observeLink.js';
@@ -172,6 +174,10 @@ function ClassroomPage() {
   const { courseOps, service, user, learningSession, setLearningSession, settings, setSettings, observeSession, startObserveSession, exitObserveSession } = useOutletContext();
   const isOnline = useOnlineStatus();
   const [errorMsg, setErrorMsg] = useState(null);
+  // Set when the enrollment lookup fails even after its retry; the classroom then shows a full-screen
+  // "unavailable" page instead of loading the course as if the learner weren't enrolled.
+  const [unavailable, setUnavailable] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
   const { setSearchResults } = useSearchResults();
@@ -315,10 +321,26 @@ function ClassroomPage() {
           setLearningSession({ course, topic, enrollment, observeMode: observeForCourse });
         }
       } catch (error) {
+        if (seq !== latestEffectSeqRef.current) return;
+        if (isEnrollmentLookupError(error)) {
+          setUnavailable(true);
+          return;
+        }
         setErrorMsg(`Unable to load course: ${error.message}`);
       }
     })();
-  }, [courseId, topicId, user, location.pathname, observeSession, isOnline]);
+  }, [courseId, topicId, user, location.pathname, observeSession, isOnline, reloadKey]);
+
+  if (unavailable) {
+    return (
+      <ServiceUnavailable
+        onRetry={() => {
+          setUnavailable(false);
+          setReloadKey((key) => key + 1);
+        }}
+      />
+    );
+  }
 
   if (errorMsg) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {

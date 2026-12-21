@@ -44,3 +44,16 @@ test('staff terminology: no "overseer" functions or policies, and rollups use th
     assert.match(functionBody(name), /public\.course_staff_ids\(p_catalog_id\)/, `${name} excludes course staff`);
   }
 });
+
+test('progress inserts must belong to the user\'s own enrollment in the course', () => {
+  const start = schema.indexOf('create policy "Allow users to insert their own progress"');
+  assert.ok(start >= 0, 'insert policy is defined');
+  const policy = schema.slice(start, schema.indexOf(');\n', start) + 2);
+  assert.match(policy, /auth\.uid\(\) = "userId"/);
+  // Only account-level events may omit both the course and the enrollment.
+  assert.match(policy, /\("catalogId" is null and "enrollmentId" is null\)/);
+  // Otherwise the enrollment must exist, be the user's, and be for the same course.
+  assert.match(policy, /e\.id = progress\."enrollmentId"/);
+  assert.match(policy, /e\."learnerId" = auth\.uid\(\)/);
+  assert.match(policy, /e\."catalogId" = progress\."catalogId"/);
+});

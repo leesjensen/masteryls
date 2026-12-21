@@ -532,6 +532,26 @@ test('settings editing', async ({ page }) => {
   await expect(page.getByText('Settings saved')).toBeVisible();
 });
 
+test('saving settings keeps the editor\'s enrollment, so the open topic stays writable', async ({ page }) => {
+  await initAndOpenBasicCourse({ page });
+
+  await page.locator('.absolute.left-0\\.5').click();
+  await page.getByText('Settings').click();
+  await page.getByRole('textbox', { name: 'Enter course title' }).fill('Rocket Sciencex');
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+
+  // Close the "Settings saved" alert so the edit toggle can be clicked.
+  await page.locator('.fixed.inset-0').getByRole('button').click();
+  await expect(page.getByText('Settings saved')).toHaveCount(0);
+
+  // Back in learning mode without a route change. Saving used to replace the session with one that
+  // had no enrollment, so this topic was treated as not enrolled (and its time recorded without one).
+  await page.locator('.absolute.left-0\\.5').click();
+  await expect(page.locator('.markdown-body').first()).toBeVisible();
+  await expect(page.getByTestId('not-enrolled-notice')).toHaveCount(0);
+});
+
 test('settings audience level defaults to University student and is saved to the course settings', async ({ page }) => {
   await initAndOpenBasicCourse({ page });
 

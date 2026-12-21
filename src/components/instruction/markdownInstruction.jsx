@@ -11,6 +11,7 @@ import useHeadTags from '../../hooks/useHeadTags.jsx';
 import { buildTopicHead } from '../../utils/seo.js';
 
 import '../markdown.css';
+import { isNotEnrolledReadOnly } from '../../utils/enrollmentAccess.js';
 
 // See instruction.jsx for why this needs to be a stable module-level default rather than
 // an inline `= {}` - an inline object literal default is a new reference on every call
@@ -20,14 +21,16 @@ const EMPTY_PREVIEW_FILE_URLS = {};
 
 export default function MarkdownInstruction({ courseOps, learningSession, user, languagePlugins = [], content = null, instructionState = 'learning', previewFileUrls = EMPTY_PREVIEW_FILE_URLS }) {
   const isOnline = useOnlineStatus();
-  const isObserveReadOnly = Boolean(learningSession?.observeMode);
+  // Observing a learner, or viewing a course without an enrollment: the discussion panel offers
+  // notes read-only and no AI chat.
+  const isReadOnly = Boolean(learningSession?.observeMode) || isNotEnrolledReadOnly({ user, learningSession, instructionState });
   const [markdown, setMarkdown] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [noteMessages, setNoteMessages] = useState([]);
   const [aiMessages, setAIMessages] = useState([]);
   const [discussWidth, setDiscussWidth] = useState(375);
   const [discussionOpen, setDiscussionOpen] = useState(false);
-  const [discussionContext, setDiscussionContext] = useState({ topicTitle: learningSession.topic?.title || '', topicContent: content, section: null, mode: isObserveReadOnly ? 'notes' : 'ai' });
+  const [discussionContext, setDiscussionContext] = useState({ topicTitle: learningSession.topic?.title || '', topicContent: content, section: null, mode: isReadOnly ? 'notes' : 'ai' });
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false));
   const containerRef = React.useRef(null);
   const location = useLocation();
@@ -211,7 +214,7 @@ export default function MarkdownInstruction({ courseOps, learningSession, user, 
   }
 
   function onOpenDiscussion() {
-    if (isObserveReadOnly) {
+    if (isReadOnly) {
       setDiscussionContext((prev) => ({ ...prev, mode: 'notes' }));
     }
     setDiscussionOpen(true);
@@ -272,8 +275,8 @@ export default function MarkdownInstruction({ courseOps, learningSession, user, 
               setAIMessages={setAIMessages}
               discussionContext={discussionContext}
               setDiscussionContext={setDiscussionContext}
-              allowAi={!isObserveReadOnly}
-              readOnlyNotes={isObserveReadOnly}
+              allowAi={!isReadOnly}
+              readOnlyNotes={isReadOnly}
             />
           </div>
         </>

@@ -1459,11 +1459,25 @@ with check (public.auth_is_root(auth.uid()));
 ----------------------- Policies: Progress
 
 
+-- Course progress must belong to the user's own enrollment in that course. Only account-level
+-- events (userLogin, accountCreation) carry neither a course nor an enrollment. This rejects the
+-- null-enrollmentId rows an unenrolled viewer (or a session whose enrollment lookup failed) used to
+-- write; those rows never count toward mastery.
 create policy "Allow users to insert their own progress"
 on public.progress
 for insert
 to authenticated
-with check (auth.uid() = "userId" and coalesce(type, '') <> 'attendance');
+with check (
+  auth.uid() = "userId"
+  and coalesce(type, '') <> 'attendance'
+  and (
+    ("catalogId" is null and "enrollmentId" is null)
+    or exists (
+      select 1 from public.enrollment e
+      where e.id = progress."enrollmentId" and e."learnerId" = auth.uid() and e."catalogId" = progress."catalogId"
+    )
+  )
+);
 
 create policy "Allow users to read their own progress"
 on public.progress

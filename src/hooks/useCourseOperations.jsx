@@ -33,6 +33,7 @@ import { buildAttendanceGradeRequest, DEFAULT_ATTENDANCE_POINTS_PER_SESSION, DEF
 import { calculateProgressMastery } from '../utils/progressSummary.js';
 import { findOfflineCourse, listOfflineCourses, removeOfflineCourse, saveOfflineCourse } from '../utils/offlineCourseStore.js';
 import { decoratePulseProgressEvidence, getPulseScheduleDueItems, reconcilePulseCanvasAssignments, reconcileScheduleDeadlinesWithCanvas, summarizeCanvasRosterGrades, summarizePulseAttendance } from '../utils/pulseEvidence.js';
+import { canRecordCourseProgress } from '../utils/enrollmentAccess.js';
 
 function collectOfflineImageUrls(markdown, baseUrl, imageUrls) {
   const references = [
@@ -589,7 +590,13 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
   function setCurrentCourse(updatedCourse) {
     if (updatedCourse) {
       courseCache.current.delete(updatedCourse.id);
-      setLearningSession({ course: updatedCourse, topic: updatedCourse.allTopics[0] });
+      // Keep the session's enrollment (and observe state) for the same course. Saving course Settings
+      // used to replace the session with { course, topic }, dropping the editor's enrollment, so
+      // progress until the next route change was recorded without one.
+      setLearningSession((prev) => {
+        const sameCourse = prev?.course?.id === updatedCourse.id;
+        return { ...(sameCourse ? prev : {}), course: updatedCourse, topic: updatedCourse.allTopics[0] };
+      });
     } else if (learningSession?.course) {
       courseCache.current.delete(learningSession.course.id);
       setLearningSession(null);
@@ -1951,6 +1958,11 @@ ${topicDescription || 'overview content placeholder'}`;
         });
         saved = result?.progress || null;
         _applyRecordedEnrollment(result?.enrollment);
+      } else if (!canRecordCourseProgress(learningSession)) {
+        // A course without an enrollment is read-only: record nothing. This direct-insert fallback
+        // once wrote course progress with a null enrollmentId (an unenrolled viewer, or a session
+        // whose enrollment lookup had failed), which no mastery view ever counts.
+        return null;
       } else if (insertProgress) {
         saved = await service.addProgress(progressUser.id, learningSession?.course?.id, learningSession?.enrollment?.id, learningSession?.topic?.id, interactionId, type, rowDuration, details);
       }

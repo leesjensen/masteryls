@@ -25,17 +25,18 @@ import { resolveInteractionHref } from './interactionHrefResolver';
 import { InteractionLinkResolverContext } from './interactionLinkResolver.jsx';
 import useOnlineStatus from '../../../hooks/useOnlineStatus.js';
 import OfflineNotice from '../../OfflineNotice.jsx';
+import { isNotEnrolledReadOnly } from '../../../utils/enrollmentAccess.js';
 
 // See instruction.jsx for why this needs to be a stable module-level default rather than
 // an inline `= {}` - it gets forwarded to markdownInstruction.jsx, whose content-load
 // effect depends on previewFileUrls by reference.
 const EMPTY_PREVIEW_FILE_URLS = {};
 
-function InteractionCard({ meta, body, courseOps, courseId, topicId, enrollmentId, controlJsx, isObserveReadOnly, isUnauthenticatedReadOnly, isOfflineReadOnly, instructionState, isCourseLinkedToGradebook, canSubmitToCanvasGradebook, onSyncGrade, getSubmissionFileUrl, toBoolean }) {
+function InteractionCard({ meta, body, courseOps, courseId, topicId, enrollmentId, controlJsx, isObserveReadOnly, isUnauthenticatedReadOnly, isNotEnrolledReadOnly = false, isOfflineReadOnly, instructionState, isCourseLinkedToGradebook, canSubmitToCanvasGradebook, onSyncGrade, getSubmissionFileUrl, toBoolean }) {
   const progress = useInteractionProgressStore(meta.id) || {};
   const isEvaluating = progress?.evaluationState === 'loading';
   const s = isEvaluating ? 'interaction-active-border border-transparent bg-gray-50' : progress && progress.feedback ? 'ring-2 ring-blue-400 bg-gray-50' : 'bg-blue-50';
-  const isInteractionReadOnly = isObserveReadOnly || isUnauthenticatedReadOnly;
+  const isInteractionReadOnly = isObserveReadOnly || isUnauthenticatedReadOnly || isNotEnrolledReadOnly;
   const allowsGradebookSubmit = toBoolean(meta.syncGrade, false) && isCourseLinkedToGradebook && canSubmitToCanvasGradebook && !isInteractionReadOnly;
   // GitHub interactions let the learner (or an observer) look back at earlier graded attempts.
   // courseOps is read through a ref so a new courseOps object doesn't trigger a reload.
@@ -65,6 +66,7 @@ function InteractionCard({ meta, body, courseOps, courseId, topicId, enrollmentI
             </div>
           )}
           {isObserveReadOnly && <div className="mb-2 text-xs text-amber-700">Observe mode is read-only. Submissions are disabled.</div>}
+          {isNotEnrolledReadOnly && <div className="mb-2 text-xs text-amber-700">Enroll in this course to submit.</div>}
           <fieldset disabled={isInteractionReadOnly} className={`space-y-3 ${isInteractionReadOnly ? 'opacity-70' : ''}`.trim()}>
             {renderedControl}
           </fieldset>
@@ -124,6 +126,8 @@ export default function InteractionInstruction({ courseOps, learningSession, use
   const isObserveReadOnly = Boolean(learningSession?.observeMode);
   const isOfflineReadOnly = Boolean(learningSession?.course?.offlineCached) || !isOnline;
   const isUnauthenticatedReadOnly = !user || isOfflineReadOnly;
+  // Signed in but not enrolled: the course is read-only and nothing is recorded.
+  const isUnenrolledReadOnly = isNotEnrolledReadOnly({ user, learningSession, instructionState });
 
   function toBoolean(value, fallback = false) {
     if (typeof value === 'boolean') return value;
@@ -181,7 +185,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
       return React.cloneElement(controlJsx, { key: meta.id || meta.title });
     }
 
-    return <InteractionCard key={meta.id} meta={meta} body={interactionBody} courseOps={courseOps} courseId={learningSession?.course?.id} topicId={learningSession?.topic?.id} enrollmentId={learningSession?.enrollment?.id} controlJsx={controlJsx} isObserveReadOnly={isObserveReadOnly} isUnauthenticatedReadOnly={isUnauthenticatedReadOnly} isOfflineReadOnly={isOfflineReadOnly} instructionState={instructionState} isCourseLinkedToGradebook={isCourseLinkedToGradebook} canSubmitToCanvasGradebook={canSubmitToCanvasGradebook} onSyncGrade={syncGradeToCanvas} getSubmissionFileUrl={courseOps.getSubmissionFileUrl} toBoolean={toBoolean} />;
+    return <InteractionCard key={meta.id} meta={meta} body={interactionBody} courseOps={courseOps} courseId={learningSession?.course?.id} topicId={learningSession?.topic?.id} enrollmentId={learningSession?.enrollment?.id} controlJsx={controlJsx} isObserveReadOnly={isObserveReadOnly} isUnauthenticatedReadOnly={isUnauthenticatedReadOnly} isNotEnrolledReadOnly={isUnenrolledReadOnly} isOfflineReadOnly={isOfflineReadOnly} instructionState={instructionState} isCourseLinkedToGradebook={isCourseLinkedToGradebook} canSubmitToCanvasGradebook={canSubmitToCanvasGradebook} onSyncGrade={syncGradeToCanvas} getSubmissionFileUrl={courseOps.getSubmissionFileUrl} toBoolean={toBoolean} />;
   }
 
   function generateInteractionComponent(meta, interactionBody) {
@@ -237,7 +241,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
     const autoGrade = toBoolean(interactionRoot.getAttribute('data-plugin-masteryls-auto-grade'), false);
     const bodyElem = interactionRoot.querySelector('[data-plugin-masteryls-body]');
     const body = bodyElem ? bodyElem.textContent.trim() : undefined;
-    if (!user || isObserveReadOnly || isOfflineReadOnly) {
+    if (!user || isObserveReadOnly || isOfflineReadOnly || isUnenrolledReadOnly) {
       return;
     }
     if (type) {
@@ -393,7 +397,7 @@ export default function InteractionInstruction({ courseOps, learningSession, use
   }
 
   async function syncGradeToCanvas(quizId) {
-    if (isObserveReadOnly) {
+    if (isObserveReadOnly || isUnenrolledReadOnly) {
       return;
     }
     const current = getInteractionProgress(quizId);

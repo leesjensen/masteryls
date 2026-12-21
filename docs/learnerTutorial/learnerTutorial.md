@@ -57,6 +57,8 @@ If you are actively working on several courses, use the progress bar on each car
 
 Click a course card to open the classroom.
 
+Enroll before you start working. If you open a course you aren't enrolled in (for example, from a link someone shared), a notice at the top of each topic says so: you can read the topics, but interactions are disabled and exams and assessments can't be started, because your work can only be saved to an enrollment. Use **Enroll from your dashboard** to join the course. If you ever see *MasteryLS is currently unavailable*, your enrollment couldn't be loaded; wait a moment and select **Try again**.
+
 The classroom has three main areas:
 
 - The top toolbar.

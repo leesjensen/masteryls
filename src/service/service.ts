@@ -9,6 +9,7 @@ import { describeTemplateGenerateError } from '../utils/gitHubErrors.js';
 import { listOfflineCourses } from '../utils/offlineCourseStore.js';
 import { isStorageNotFound, isTransientStorageError } from '../utils/storageErrors.js';
 import { withRetry } from '../utils/retry.js';
+import { lookupEnrollment } from '../utils/enrollmentAccess.js';
 
 function isOffline() {
   return typeof navigator !== 'undefined' && !navigator.onLine;
@@ -712,13 +713,14 @@ class Service {
    */
   async enrollment(learnerId: string, catalogId: string): Promise<Enrollment | null> {
     if (isOffline()) return null;
-    const { data, error } = await this.supabase.from('enrollment').select('id, catalogId, learnerId, settings, progress, sectionId').eq('learnerId', learnerId).eq('catalogId', catalogId);
-
-    if (error || data.length === 0) {
-      return null;
-    }
-
-    return { ...data[0], catalogEntry: this.catalogEntry(catalogId) };
+    // Resolves null only when the learner is not enrolled; a failed lookup (after one retry) throws
+    // EnrollmentLookupError. It used to return null on any error, so a transient failure loaded the
+    // classroom as "not enrolled" and that session's progress was written without an enrollment.
+    const row = await lookupEnrollment({
+      getSession: () => this.supabase.auth.getSession(),
+      queryEnrollments: () => this.supabase.from('enrollment').select('id, catalogId, learnerId, settings, progress, sectionId, createdAt').eq('learnerId', learnerId).eq('catalogId', catalogId).order('createdAt', { ascending: true }),
+    });
+    return row ? { ...row, catalogEntry: this.catalogEntry(catalogId) } : null;
   }
 
   /**

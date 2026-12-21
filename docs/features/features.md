@@ -18,7 +18,7 @@ The **About** page shows the deployed version and includes **Check for updates**
 
 ## Browse courses and track progress
 
-Public course content may be viewable without signing in. Learners sign in to enroll, submit work, save notes, and keep progress associated with their account. Available sign-in methods depend on the installation; MasteryLS supports email-based one-time-password authentication.
+Public course content may be viewable without signing in. Learners sign in to enroll, submit work, save notes, and keep progress associated with their account. Progress always belongs to an enrollment. A signed-in user who opens a course they aren't enrolled in (for example, from a shared link) sees it read-only: interactions are disabled, exams and assessments show an enroll notice, and nothing is recorded until they enroll from the dashboard. If MasteryLS can't confirm a learner's enrollment (it retries once), the course shows a full-page *currently unavailable* message with **Try again** rather than opening read-only. Available sign-in methods depend on the installation; MasteryLS supports email-based one-time-password authentication.
 
 The dashboard shows enrolled courses and progress. When a course has several open sections, a learner chooses a section during enrollment. Course staff (root, editors, mentors) always join without a section, so they are never placed into a learner roster; they choose which schedule to view from the schedule picker. Attendance and pulses are for learners only: staff are left out of attendance counts and course/section pulses, and aren't asked to take their own pulse. The section connects the learner to the right schedule and, where enabled, attendance.
 

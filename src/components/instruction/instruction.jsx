@@ -12,6 +12,8 @@ import useProgressTracking from '../../hooks/useProgressTracking';
 import { replaceAllInteractionProgress } from './interaction/interactionProgressStore';
 import useOnlineStatus from '../../hooks/useOnlineStatus.js';
 import OfflineNotice from '../OfflineNotice.jsx';
+import NotEnrolledNotice from './notEnrolledNotice.jsx';
+import { ENROLLMENT_REQUIRED_TOPIC_TYPES, isNotEnrolledReadOnly, showsNotEnrolledNotice } from '../../utils/enrollmentAccess.js';
 
 function OfflineUnavailable({ title }) {
   return (
@@ -96,6 +98,18 @@ export default function Instruction({ courseOps, learningSession, user, content 
     return null;
   }
 
+  // A signed-in viewer without an enrollment sees the course read-only (nothing is recorded). An
+  // assessment topic needs an enrollment for its state, so it shows only the notice.
+  const notEnrolled = isNotEnrolledReadOnly({ user, learningSession, instructionState }) && showsNotEnrolledNotice(topic);
+  if (notEnrolled && ENROLLMENT_REQUIRED_TOPIC_TYPES.has(topic.type)) {
+    return (
+      <section className="mx-auto w-full max-w-4xl p-4" aria-labelledby="not-enrolled-topic-title">
+        <h1 id="not-enrolled-topic-title" className="mb-3 text-2xl font-semibold">{topic.title}</h1>
+        <NotEnrolledNotice assessment />
+      </section>
+    );
+  }
+
   let instructionComponent;
   switch (learningSession.topic.type) {
     case 'embedded':
@@ -126,6 +140,15 @@ export default function Instruction({ courseOps, learningSession, user, content 
     default:
       instructionComponent = <InteractionInstruction courseOps={courseOps} learningSession={learningSession} user={user} content={content} instructionState={instructionState} previewFileUrls={previewFileUrls} />;
       break;
+  }
+
+  if (notEnrolled) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col">
+        <NotEnrolledNotice />
+        <div className="min-h-0 flex-1">{instructionComponent}</div>
+      </div>
+    );
   }
 
   return instructionComponent;
