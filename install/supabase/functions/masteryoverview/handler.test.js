@@ -124,7 +124,7 @@ function createMockSupabase({ user, dataMap }) {
 }
 
 function makeRequest(body, auth = 'Bearer token') {
-  return new Request('https://local/functions/v1/gradebookoverview', {
+  return new Request('https://local/functions/v1/masteryoverview', {
     method: 'POST',
     headers: auth ? { Authorization: auth, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -139,7 +139,7 @@ test('tallyAttendanceByLearner counts one check-in per row and ignores blank use
   assert.deepEqual(tallyAttendanceByLearner(null), new Map());
 });
 
-test('gradebookoverview includes per-learner attendedCount only when requested', async () => {
+test('masteryoverview includes per-learner attendedCount only when requested', async () => {
   const buildHandler = () =>
     createMasteryOverviewHandler({
       createSupabaseClientFromAuthHeader: () =>
@@ -180,7 +180,7 @@ test('gradebookoverview includes per-learner attendedCount only when requested',
   assert.deepEqual(byLearner, { u1: 3, u2: 1 });
 });
 
-test('gradebookoverview roster scopes to a section when sectionId is provided', async () => {
+test('masteryoverview roster scopes to a section when sectionId is provided', async () => {
   const buildHandler = () =>
     createMasteryOverviewHandler({
       createSupabaseClientFromAuthHeader: () =>
@@ -218,7 +218,7 @@ test('gradebookoverview roster scopes to a section when sectionId is provided', 
   );
 });
 
-test('gradebookoverview roster scopes to a term: only enrollments in that term\'s sections', async () => {
+test('masteryoverview roster scopes to a term: only enrollments in that term\'s sections', async () => {
   const buildHandler = () =>
     createMasteryOverviewHandler({
       createSupabaseClientFromAuthHeader: () =>
@@ -260,7 +260,7 @@ test('gradebookoverview roster scopes to a term: only enrollments in that term\'
   assert.deepEqual(empty.rows, []);
 });
 
-test('gradebookoverview returns identity plus a trimmed progress blob for the list', async () => {
+test('masteryoverview returns identity plus a trimmed progress blob for the list', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
       createMockSupabase({
@@ -320,7 +320,7 @@ test('gradebookoverview returns identity plus a trimmed progress blob for the li
   assert.equal(row.progress['topic-1'].scores, undefined);
 });
 
-test('gradebookoverview allows editor for matching course', async () => {
+test('masteryoverview allows editor for matching course', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
       createMockSupabase({
@@ -341,7 +341,7 @@ test('gradebookoverview allows editor for matching course', async () => {
   assert.equal(body.totalCount, 1);
 });
 
-test('gradebookoverview allows mentor for matching course', async () => {
+test('masteryoverview allows mentor for matching course', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
       createMockSupabase({
@@ -362,7 +362,7 @@ test('gradebookoverview allows mentor for matching course', async () => {
   assert.equal(body.totalCount, 1);
 });
 
-test('gradebookoverview denies mentor for other course', async () => {
+test('masteryoverview denies mentor for other course', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
       createMockSupabase({
@@ -381,7 +381,7 @@ test('gradebookoverview denies mentor for other course', async () => {
   assert.equal(response.status, 403);
 });
 
-test('gradebookoverview denies editor for other course', async () => {
+test('masteryoverview denies editor for other course', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
       createMockSupabase({
@@ -400,7 +400,7 @@ test('gradebookoverview denies editor for other course', async () => {
   assert.equal(response.status, 403);
 });
 
-test('gradebookoverview allows enrolled learner and scopes to own row', async () => {
+test('masteryoverview allows enrolled learner and scopes to own row', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
       createMockSupabase({
@@ -430,7 +430,7 @@ test('gradebookoverview allows enrolled learner and scopes to own row', async ()
   assert.equal(body.rows[0].learnerEmail, 'learner@test.com');
 });
 
-test('gradebookoverview denies learner not enrolled in requested course', async () => {
+test('masteryoverview denies learner not enrolled in requested course', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
       createMockSupabase({
@@ -449,7 +449,7 @@ test('gradebookoverview denies learner not enrolled in requested course', async 
   assert.equal(response.status, 403);
 });
 
-test('gradebookoverview returns the FULL progress blob for a single-learner request', async () => {
+test('masteryoverview returns the FULL progress blob for a single-learner request', async () => {
   const fullTopic = { scores: { i1: 100, i2: 80 }, interactions: ['i1'], timeSpent: 120, lastInteractionAt: '2026-05-09T12:00:00Z', masteryScore: 75, itemsCompleted: 3, totalItems: 6, mode: 'ai' };
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
@@ -482,7 +482,7 @@ test('gradebookoverview returns the FULL progress blob for a single-learner requ
   assert.deepEqual(body.rows[0].progress['topic-1'], fullTopic);
 });
 
-test('gradebookoverview returns every enrollment without paginating (client paginates)', async () => {
+test('masteryoverview returns every enrollment without paginating (client paginates)', async () => {
   const enrollment = [];
   const user = [];
   for (let i = 1; i <= 120; i++) {
@@ -535,7 +535,7 @@ function datedCohortClient() {
   });
 }
 
-test('gradebookoverview restricts a staff member roster to enrollments created within the window', async () => {
+test('masteryoverview restricts a staff member roster to enrollments created within the window', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: datedCohortClient,
     getEnv: (key) => ({ SUPABASE_URL: 'x', SUPABASE_SERVICE_ROLE_KEY: 'y' })[key],
@@ -550,7 +550,7 @@ test('gradebookoverview restricts a staff member roster to enrollments created w
   assert.deepEqual(body.rows.map((r) => r.learnerId).sort(), ['u-cur1', 'u-cur2']);
 });
 
-test('gradebookoverview ignores the date window for a single-learner drill-down', async () => {
+test('masteryoverview ignores the date window for a single-learner drill-down', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: datedCohortClient,
     getEnv: (key) => ({ SUPABASE_URL: 'x', SUPABASE_SERVICE_ROLE_KEY: 'y' })[key],
@@ -564,7 +564,7 @@ test('gradebookoverview ignores the date window for a single-learner drill-down'
   assert.equal(body.rows[0].learnerId, 'u-old');
 });
 
-test('gradebookoverview never date-filters a non-staff user self view', async () => {
+test('masteryoverview never date-filters a non-staff user self view', async () => {
   const handler = createMasteryOverviewHandler({
     createSupabaseClientFromAuthHeader: () =>
       createMockSupabase({
@@ -589,7 +589,7 @@ test('gradebookoverview never date-filters a non-staff user self view', async ()
   assert.equal(body.rows[0].learnerId, 'u-old');
 });
 
-test('gradebookoverview marks course staff rows for staff requesters only', async () => {
+test('masteryoverview marks course staff rows for staff requesters only', async () => {
   let client;
   const buildHandler = (user, roles) =>
     createMasteryOverviewHandler({

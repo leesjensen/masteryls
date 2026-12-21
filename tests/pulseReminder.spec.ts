@@ -5,8 +5,13 @@ const COURSE_ID = '14602d77-0ff3-4267-b25e-4a7c3c47848b';
 const ENROLLMENT_ID = '50a0dcd2-2b5a-4c4a-b5c3-0751c874d6f5';
 const LEARNER_ID = '15cb92ef-d2d0-4080-8770-999516448960';
 
-// The session clock is 2026-11-11, so a Sep 1 – Dec 18 schedule window is active.
+// The page clock is pinned to 2026-11-11, so a Sep 1 – Dec 18 schedule window is active. Without the
+// pin these tests used the real date and started failing once it passed Dec 18.
+const SESSION_NOW = new Date('2026-11-11T17:00:00Z');
+
 async function setupSchedule(page: any, { endDate = '2026-12-18', settings = {}, roles = [] }: { endDate?: string; settings?: any; roles?: any[] } = {}) {
+  // Fix Date in the page (timers keep running) so the reminder's date checks don't depend on today.
+  await page.clock.setFixedTime(SESSION_NOW);
   const patches: any[] = [];
   // Default to a learner without course roles; selected cases check that enrolled staff are skipped.
   await page.route(/.*supabase.co\/rest\/v1\/role(\?.+)?/, async (route: any) => {
@@ -51,7 +56,7 @@ test('accepting the reminder takes the pulse on the pulse page (the request is n
   const pulsePosts: any[] = [];
   await page.route(/.*supabase.co\/rest\/v1\/pulse(\?.+)?/, async (route: any) => {
     if (route.request().method() === 'POST') {
-      const row = { id: 'p-new', createdAt: new Date().toISOString(), ...route.request().postDataJSON()[0] };
+      const row = { id: 'p-new', createdAt: SESSION_NOW.toISOString(), ...route.request().postDataJSON()[0] };
       pulsePosts.push(row);
       await route.fulfill({ status: 201, json: row });
       return;
@@ -83,7 +88,8 @@ test('dismissing the reminder stores a 12-hour cooldown and it returns when the 
 
   const settingsKey = `uiSettings-${COURSE_ID}`;
   const nextPromptAt = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}').pulsePrompt?.nextPromptAt, settingsKey);
-  expect(nextPromptAt).toBeGreaterThan(Date.now());
+  // Compare with the page's (pinned) clock, not the test runner's.
+  expect(nextPromptAt).toBeGreaterThan(await page.evaluate(() => Date.now()));
 
   await page.reload();
   await expect(page.getByText('take your pulse')).toHaveCount(0);

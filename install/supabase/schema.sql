@@ -174,7 +174,7 @@ alter table public.attendance
 -- Full-text search GIN index
 create index if not exists "topicFtsIdx" on public.topic using gin (ftsContent);
 
--- Auth checks in gradebookoverview edge function
+-- Auth checks in the masteryoverview edge function
 create index if not exists "roleUserRightObjectIdx" on public.role ("user", "right", object);
 
 -- Course ownership bootstrap checks during editor course creation
@@ -270,7 +270,9 @@ declare
   v_legacy_id text;
   v_score jsonb;
 begin
-  if auth.uid() is not null and auth.uid() <> p_user_id then
+  -- A caller must be the signed-in learner. auth.uid() is null for an anonymous (anon key) call,
+  -- which used to skip this check and let anyone write progress for a known enrollment.
+  if auth.uid() is null or auth.uid() <> p_user_id then
     raise exception 'User is not authorized to record progress for this enrollment';
   end if;
 
@@ -1136,6 +1138,59 @@ execute function public.sync_public_user_email();
 
 
 
+----------------------- Enrollment guard
+
+
+-- Learners write their own enrollment only to enroll, to change its settings, or to unenroll. The
+-- cached progress (what mastery is derived from) is written only by record_progress_event, which
+-- runs as its owner, and by staff (Settings → Repair, section moves). Without this guard the
+-- "User manage self" policy let a learner set their own progress, and so their mastery, directly.
+create or replace function public.enrollment_guard()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_course uuid := case when tg_op = 'UPDATE' then old."catalogId" else new."catalogId" end;
+begin
+  -- A section must belong to the enrollment's course. Applies to everyone, on enroll and on a move.
+  if new."sectionId" is not null
+     and (tg_op = 'INSERT' or new."sectionId" is distinct from old."sectionId")
+     and not exists (select 1 from public.section s where s.id = new."sectionId" and s."catalogId" = new."catalogId") then
+    raise exception 'Section does not belong to this course';
+  end if;
+
+  -- Trusted writers pass through unchanged:
+  --   * security-definer functions (record_progress_event runs as its owner, not as 'authenticated')
+  --   * the service role (edge functions) and foreign-key actions (run as the table owner)
+  --   * root, and managers of the course
+  if current_user not in ('authenticated', 'anon')
+     or public.auth_is_root(auth.uid())
+     or public.auth_manages_course(auth.uid(), v_course) then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    -- Enrolling always starts from an empty cache, so deleting and re-enrolling gains nothing.
+    new.progress := '{"mastery": 0}'::jsonb;
+    new."createdAt" := now();
+    return new;
+  end if;
+
+  -- UPDATE by a learner: only settings may change (any column added later is locked by default).
+  if (to_jsonb(new) - 'settings') is distinct from (to_jsonb(old) - 'settings') then
+    raise exception 'Only enrollment settings can be changed';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists "enrollmentGuard" on public.enrollment;
+create trigger "enrollmentGuard"
+before insert or update on public.enrollment
+for each row execute function public.enrollment_guard();
+
+
 ----------------------- Grants
 
 
@@ -1146,6 +1201,9 @@ grant execute on function public.auth_is_mentor(uuid) to authenticated;
 grant execute on function public.auth_manages_course(uuid, uuid) to authenticated;
 grant execute on function public.auth_is_course_staff(uuid, uuid) to authenticated;
 grant execute on function public.auth_is_staff_for_user(uuid, uuid) to authenticated;
+-- Supabase grants execute on new functions to anon by default; revoke it so only signed-in users
+-- (through the progressrecord edge function) can record progress.
+revoke all on function public.record_progress_event(uuid, uuid, uuid, uuid, uuid, text, integer, jsonb, jsonb, boolean) from public, anon;
 grant execute on function public.record_progress_event(uuid, uuid, uuid, uuid, uuid, text, integer, jsonb, jsonb, boolean) to authenticated;
 grant execute on function public.open_attendance(uuid, jsonb) to authenticated;
 grant execute on function public.open_attendance(uuid, uuid, jsonb) to authenticated;
@@ -1176,6 +1234,8 @@ grant select, insert, update, delete on table public."user" to authenticated;
 
 -- Authenticated users can attempt read/write role assignments (RLS will narrow to role)
 grant select, insert, update, delete on table public.role to authenticated;
+-- role.id is an identity column; signed-in users need its sequence to insert roles, anon never does.
+revoke all on sequence public.role_id_seq from public, anon;
 
 -- Authenticated users can attempt read/write enrollment records (RLS will narrow to self)
 grant select, insert, update, delete on table public.enrollment to authenticated;
@@ -1221,6 +1281,9 @@ alter table public.pulse enable row level security;
 
 -- Clear all table policies so re-runs are deterministic
 drop policy if exists "World read all" on public.catalog;
+-- Legacy production policy: FOR ALL to public using (true), which let anyone with the anon key
+-- insert, update, or delete catalog rows. Replaced by the select-only "World read all".
+drop policy if exists "User read all" on public.catalog;
 drop policy if exists "Editor creates catalog" on public.catalog;
 drop policy if exists "Course editor updates course" on public.catalog;
 drop policy if exists "Course editor deletes course" on public.catalog;
@@ -1555,7 +1618,9 @@ create policy "Pulse creators" on public.pulse for insert to authenticated with 
   "createdBy" = auth.uid() and (
     public.auth_manages_course(auth.uid(), "catalogId")
     or ("targetType" = 'learner' and public.auth_is_course_staff(auth.uid(), "catalogId"))
-    or ("targetType" = 'learner' and exists (select 1 from public.enrollment e where e.id = "enrollmentId" and e."catalogId" = "catalogId" and e."learnerId" = auth.uid() and e."learnerId" = "targetId"))
+    -- Columns are qualified with pulse.: inside the subquery an unqualified "catalogId" resolved to
+    -- e."catalogId", which made the course check always true.
+    or ("targetType" = 'learner' and exists (select 1 from public.enrollment e where e.id = pulse."enrollmentId" and e."catalogId" = pulse."catalogId" and e."learnerId" = auth.uid() and e."learnerId" = pulse."targetId"))
   )
 );
 create policy "Pulse editors" on public.pulse for update to authenticated using (public.auth_manages_course(auth.uid(), "catalogId")) with check (public.auth_manages_course(auth.uid(), "catalogId"));
@@ -1745,6 +1810,9 @@ create table if not exists public.client_metric (
 -- Internal table: no client access. The telemetry edge functions use the service role, which
 -- bypasses RLS; enabling RLS with no policies blocks anon/authenticated entirely.
 alter table public.client_metric enable row level security;
+-- Supabase grants new tables to anon/authenticated by default; RLS already blocks them, but drop
+-- the grants too so the table is service-role only.
+revoke all on table public.client_metric from public, anon, authenticated;
 
 -- Atomically fold a batch of client deltas into the cumulative totals. Called only by the
 -- `telemetry` edge function (service role); not exposed to anon/authenticated. `counters` is a
@@ -1806,7 +1874,9 @@ begin
 end;
 $$;
 
-revoke all on function public.record_client_metrics(jsonb, jsonb) from public;
+-- Supabase grants new functions to anon and authenticated explicitly, so revoking from public alone
+-- left them able to call it (and write arbitrary metrics).
+revoke all on function public.record_client_metrics(jsonb, jsonb) from public, anon, authenticated;
 grant execute on function public.record_client_metrics(jsonb, jsonb) to service_role;
 
 -- Scheduled push to Grafana: run the `telemetryflush` edge function every minute. Requires the
