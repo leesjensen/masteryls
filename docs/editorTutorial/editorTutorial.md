@@ -208,6 +208,7 @@ The quiz, section, and prompt-response tools send the AI more than your request:
 
 - Add topic files and remove files from editor file tools.
 - Insert file links/media references into markdown.
+- Preview files: the pane to the right of the file list shows the file you selected most recently. Images, PDFs, audio, video, and text or code files (Markdown, JSON, CSS, and so on) are shown; HTML pages are shown as a page with their scripts turned off. Other file types say no preview is available. Very long text files show only their beginning.
 
 ### Pasted images
 

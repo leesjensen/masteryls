@@ -1,5 +1,6 @@
 import React from 'react';
 import { createUploadDescriptors } from './fileUploadUtils';
+import { useFilePreview, FilePreviewBody } from './filePreviewPane.jsx';
 
 const PASTE_HANDLED_FLAG = '__masterylsPasteHandled';
 
@@ -8,6 +9,8 @@ export default function EditorFiles({ courseOps, course, currentTopic, onInsertF
   const [selectedFiles, setSelectedFiles] = React.useState([]);
   const [isDragOver, setIsDragOver] = React.useState(false);
   const [isDownloading, setIsDownloading] = React.useState(false);
+  // The most recently clicked or added file; the side pane previews it while it is selected.
+  const [lastSelectedName, setLastSelectedName] = React.useState(null);
   const lastSelectedIndexRef = React.useRef(-1);
 
   function addFilesToPanelAndUpload(incomingFiles) {
@@ -26,6 +29,7 @@ export default function EditorFiles({ courseOps, course, currentTopic, onInsertF
       const merged = [...prevSelected, ...newFiles.map((file) => file.name)];
       return Array.from(new Set(merged));
     });
+    setLastSelectedName(newFiles[newFiles.length - 1]?.name || null);
   }
 
   React.useEffect(() => {
@@ -63,14 +67,16 @@ export default function EditorFiles({ courseOps, course, currentTopic, onInsertF
     setSelectedFiles([]);
   };
 
-  const downloadSelected = async () => {
-    if (selectedFiles.length === 0 || isDownloading) {
+  const downloadSelected = () => downloadFiles(selectedFiles);
+
+  const downloadFiles = async (fileNames) => {
+    if (fileNames.length === 0 || isDownloading) {
       return;
     }
 
     setIsDownloading(true);
     try {
-      const downloadedFiles = (await courseOps.downloadTopicFiles?.(selectedFiles)) || [];
+      const downloadedFiles = (await courseOps.downloadTopicFiles?.(fileNames)) || [];
 
       downloadedFiles.forEach((file) => {
         const url = URL.createObjectURL(file.blob);
@@ -92,6 +98,7 @@ export default function EditorFiles({ courseOps, course, currentTopic, onInsertF
   const handleItemClick = (e, index, file) => {
     const name = file.name;
     const isSelected = selectedFiles.includes(name);
+    setLastSelectedName(name);
 
     if (e.shiftKey && lastSelectedIndexRef.current !== -1) {
       // Range select
@@ -203,6 +210,9 @@ export default function EditorFiles({ courseOps, course, currentTopic, onInsertF
     };
   }, [courseOps, currentTopic]);
 
+  // Preview the last clicked/added file while it stays selected, else the last selected one.
+  const previewName = selectedFiles.includes(lastSelectedName) ? lastSelectedName : selectedFiles[selectedFiles.length - 1] || null;
+
   return (
     <div className="flex flex-col p-2 w-full">
       <div className="flex items-center justify-between">
@@ -220,43 +230,67 @@ export default function EditorFiles({ courseOps, course, currentTopic, onInsertF
         </div>
       </div>
 
-      <div className={`flex-1 mt-2 p-1 border rounded overflow-auto transition-colors ${isDragOver ? 'border-blue-500 border-2 border-dashed bg-blue-50' : 'border-gray-300'}`} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
-        {isDragOver && (
-          <div className="flex items-center justify-center h-32 text-blue-600 font-medium">
-            <div className="text-center">
-              <div className="text-2xl mb-2">📁</div>
-              <div>Drop files here to add them</div>
+      <div className="mt-2 flex min-h-0 flex-1 gap-2">
+        <div className={`flex-1 min-w-0 p-1 border rounded overflow-auto transition-colors ${isDragOver ? 'border-blue-500 border-2 border-dashed bg-blue-50' : 'border-gray-300'}`} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
+          {isDragOver && (
+            <div className="flex items-center justify-center h-32 text-blue-600 font-medium">
+              <div className="text-center">
+                <div className="text-2xl mb-2">📁</div>
+                <div>Drop files here to add them</div>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {files && files.length > 0 && !isDragOver && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {files.map((file, idx) => {
-              const selected = selectedFiles.includes(file.name);
-              return (
-                <button key={file.name + idx} onClick={(e) => handleItemClick(e, idx, file)} className={`text-left px-1 border rounded shadow-sm flex items-center gap-2 hover:border-blue-400 focus:outline-none ${selected ? 'bg-blue-100 border-blue-400' : 'bg-white'}`}>
-                  <input type="checkbox" readOnly checked={selected} className="w-4 h-4" />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm truncate">{file.name}</div>
-                    <div className="text-xs text-gray-500">{`${detectTypeFromName(file.name)} • ${fileSize(file)}`}</div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {(!files || files.length === 0) && !isDragOver && (
-          <div className="flex items-center justify-center h-32 text-gray-500">
-            <div className="text-center">
-              <div className="text-2xl mb-2">📁</div>
-              <div>No files yet</div>
-              <div className="text-sm">Drag/drop files or paste an image to add it</div>
+          {files && files.length > 0 && !isDragOver && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+              {files.map((file, idx) => {
+                const selected = selectedFiles.includes(file.name);
+                return (
+                  <button key={file.name + idx} onClick={(e) => handleItemClick(e, idx, file)} className={`text-left px-1 border rounded shadow-sm flex items-center gap-2 hover:border-blue-400 focus:outline-none ${selected ? 'bg-blue-100 border-blue-400' : 'bg-white'}`}>
+                    <input type="checkbox" readOnly checked={selected} className="w-4 h-4" />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm truncate">{file.name}</div>
+                      <div className="text-xs text-gray-500">{`${detectTypeFromName(file.name)} • ${fileSize(file)}`}</div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-          </div>
-        )}
+          )}
+
+          {(!files || files.length === 0) && !isDragOver && (
+            <div className="flex items-center justify-center h-32 text-gray-500">
+              <div className="text-center">
+                <div className="text-2xl mb-2">📁</div>
+                <div>No files yet</div>
+                <div className="text-sm">Drag/drop files or paste an image to add it</div>
+              </div>
+            </div>
+          )}
+        </div>
+        <FilePreviewPane file={files.find((f) => f.name === previewName) || null} courseOps={courseOps} />
       </div>
     </div>
+  );
+}
+
+// Side pane beside the file list: previews the most recently selected file, with no extra click.
+function FilePreviewPane({ file, courseOps }) {
+  const state = useFilePreview(file, courseOps);
+  return (
+    <aside data-testid="file-preview-pane" aria-label="File preview" className="hidden w-2/5 min-w-48 max-w-md flex-col overflow-hidden rounded border border-gray-300 bg-gray-50 sm:flex">
+      {file ? (
+        <>
+          <div className="truncate border-b border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-700" title={file.name}>
+            {file.name}
+          </div>
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
+            <FilePreviewBody name={file.name} state={state} />
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-1 items-center justify-center p-4 text-center text-sm text-gray-500">Select a file to preview it</div>
+      )}
+    </aside>
   );
 }

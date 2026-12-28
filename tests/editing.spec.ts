@@ -1441,3 +1441,62 @@ test('editor preview scroll sync aligns by source line, not scroll percentage', 
   await page.mouse.wheel(0, -100000);
   await expect.poll(() => page.evaluate(() => (window as any).monaco.editor.getEditors()[0].getScrollTop())).toBe(0);
 });
+
+test('files panel previews the last selected file beside the list', async ({ page }) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5fNzsAAAAASUVORK5CYII=', 'base64');
+  const extraFiles: Record<string, { body: Buffer | string; size: number }> = {
+    'notes.txt': { body: 'Line one\nLine two of the notes', size: 30 },
+    'page.html': { body: '<h1>Hello page</h1><script>document.body.dataset.ran = "yes"</script>', size: 70 },
+    'archive.zip': { body: Buffer.from([0x50, 0x4b, 0x03, 0x04]), size: 4 },
+  };
+  await initBasicCourse({ page });
+  // List the extra files beside the fixture's README.md and testImage.png.
+  await page.route('https://api.github.com/**/contents', async (route: any) => {
+    const listing = [
+      { name: 'README.md', path: 'README.md', size: 2691, type: 'file' },
+      { name: 'testImage.png', path: 'testImage.png', size: 16355, type: 'file' },
+    ];
+    await route.fulfill({ json: [...listing, ...Object.entries(extraFiles).map(([name, { size }]) => ({ name, path: name, size, type: 'file' }))] });
+  });
+  // Raw downloads (the Download/Preview path asks for application/vnd.github.raw).
+  const downloads: string[] = [];
+  await page.route(/api\.github\.com\/.*\/contents\/(testImage\.png|notes\.txt|page\.html|archive\.zip)$/, async (route: any) => {
+    const name = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() || '');
+    if (!String(route.request().headers()['accept'] || '').includes('raw')) return route.fallback();
+    downloads.push(name);
+    await route.fulfill({ body: name === 'testImage.png' ? png : extraFiles[name].body, contentType: 'application/octet-stream' });
+  });
+  await navigateToCourse(page);
+  await page.locator('.absolute.left-0\\.5').click();
+
+  const pane = page.getByTestId('file-preview-pane');
+  await expect(pane).toContainText('Select a file to preview it');
+
+  // Selecting a file previews it beside the list, with no extra click.
+  await page.getByRole('button', { name: /^testImage\.png image/ }).click();
+  const image = pane.getByRole('img', { name: 'testImage.png' });
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+
+  // Adding another file to the selection previews the one just clicked.
+  await page.getByRole('button', { name: /^notes\.txt/ }).click({ modifiers: ['Meta'] });
+  await expect(pane.getByTestId('file-preview-text')).toHaveText('Line one\nLine two of the notes');
+  // Deselecting it falls back to the file still selected.
+  await page.getByRole('button', { name: /^notes\.txt/ }).click({ modifiers: ['Meta'] });
+  await expect(pane.getByRole('img', { name: 'testImage.png' })).toBeVisible();
+
+  // HTML renders in a sandbox where its script does not run.
+  await page.getByRole('button', { name: /^page\.html/ }).click();
+  await expect(pane.frameLocator('iframe[title="Preview of page.html"]').getByRole('heading', { name: 'Hello page' })).toBeVisible();
+  await expect(pane.locator('iframe')).toHaveAttribute('sandbox', '');
+
+  // No preview for an archive, and nothing is downloaded to try.
+  const before = downloads.length;
+  await page.getByRole('button', { name: /^archive\.zip/ }).click();
+  await expect(pane).toContainText('No preview is available for this type of file.');
+  expect(downloads.length).toBe(before);
+
+  // Deselecting everything clears the pane.
+  await page.getByRole('button', { name: /^archive\.zip/ }).click();
+  await expect(pane).toContainText('Select a file to preview it');
+});

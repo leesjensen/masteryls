@@ -4,7 +4,7 @@ import {
   buildImagePromptText,
   IMAGE_STYLE_PHOTO,
   IMAGE_STYLE_VISUAL,
-  IMAGE_STYLE_WATERCOLOR,
+  IMAGE_STYLE_ACRYLIC,
   IMAGE_STYLE_LINE_ART,
   IMAGE_STYLE_RENDER_3D,
   IMAGE_STYLE_COMIC,
@@ -28,7 +28,7 @@ test('photo style produces the photorealistic prompt', () => {
 
 test('each style injects the subject and its own aesthetic direction', () => {
   const cases = [
-    [IMAGE_STYLE_WATERCOLOR, /watercolor/i],
+    [IMAGE_STYLE_ACRYLIC, /clear, painterly acrylic-paint style/i],
     [IMAGE_STYLE_LINE_ART, /line drawing/i],
     [IMAGE_STYLE_RENDER_3D, /3D render/i],
   ];
@@ -70,9 +70,21 @@ test('defaults to visual when style is omitted or unknown', () => {
 test('style options list every choice with the visual one first, each carrying a label and description', () => {
   assert.deepEqual(
     IMAGE_STYLE_OPTIONS.map((o) => o.value),
-    [IMAGE_STYLE_VISUAL, IMAGE_STYLE_PHOTO, IMAGE_STYLE_WATERCOLOR, IMAGE_STYLE_LINE_ART, IMAGE_STYLE_RENDER_3D, IMAGE_STYLE_COMIC],
+    [IMAGE_STYLE_VISUAL, IMAGE_STYLE_PHOTO, IMAGE_STYLE_ACRYLIC, IMAGE_STYLE_LINE_ART, IMAGE_STYLE_RENDER_3D, IMAGE_STYLE_COMIC],
   );
   for (const option of IMAGE_STYLE_OPTIONS) {
     assert.ok(option.label && option.description);
   }
+});
+
+test('the acrylic style paints the subject, never art supplies or a framed canvas', () => {
+  const text = buildImagePromptText('a model of the atom', IMAGE_STYLE_ACRYLIC);
+  assert.match(text, /fills the entire frame edge to edge/);
+  assert.match(text, /Never depict art materials or the act of painting: no paint tubes, brushes, palettes, easels, canvases on stands, picture frames/);
+  // Phrases that made the model paint the studio instead of the subject.
+  assert.doesNotMatch(text, /on canvas/i);
+  assert.doesNotMatch(text, /painted by/i);
+  // Clear but obviously painted: it must never pass for a photograph (that is the Photo style).
+  assert.match(text, /Unmistakably painted, never photorealistic/);
+  assert.doesNotMatch(text, /realistic acrylic|convincing materials/i);
 });

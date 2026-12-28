@@ -5,7 +5,7 @@
 
 export const IMAGE_STYLE_VISUAL = 'visual';
 export const IMAGE_STYLE_PHOTO = 'photo';
-export const IMAGE_STYLE_WATERCOLOR = 'watercolor';
+export const IMAGE_STYLE_ACRYLIC = 'acrylic';
 export const IMAGE_STYLE_LINE_ART = 'line-art';
 export const IMAGE_STYLE_RENDER_3D = '3d-render';
 export const IMAGE_STYLE_COMIC = 'comic';
@@ -41,14 +41,21 @@ ${NO_TEXT}
 - Realistic composition, color, and subject matter.
 - Avoid illustration, cartoon, vector, infographic, flowchart, or diagram styling; this should look like a real photograph.`,
   },
-  [IMAGE_STYLE_WATERCOLOR]: {
-    label: 'Watercolor',
-    description: 'Soft painterly artwork',
-    lead: 'Create a high-quality watercolor painting for course content based on this prompt:',
-    body: `- Soft, painterly watercolor style with gentle color washes, visible brush texture, and organic edges.
-- A light, airy palette with harmonious colors and natural paper texture.
+  // Replaced Watercolor, whose soft washes read as too loose and abstract. Acrylic depicts the subject
+  // clearly and accurately but must never pass for a photograph (the Photo style covers that). Worded as a rendering style applied to the
+  // subject: "a painting on canvas by an artist" made the model depict paint tubes, easels, and
+  // framed canvases instead of the subject.
+  [IMAGE_STYLE_ACRYLIC]: {
+    label: 'Acrylic',
+    description: 'Clear, painterly artwork',
+    lead: 'Create a high-quality image of the subject below, rendered in a clear, painterly acrylic-paint style, for course content. The subject is:',
+    body: `- Show only the subject of the prompt. The image itself is the artwork and fills the entire frame edge to edge.
+- Never depict art materials or the act of painting: no paint tubes, brushes, palettes, easels, canvases on stands, picture frames, galleries, studios, or artists.
+- Depict the subject clearly and accurately: recognizable forms, correct proportions, and simple, readable lighting, so the idea is easy to understand at a glance.
+- Unmistakably painted, never photorealistic: confident visible brushstrokes, simplified detail, softened textures, and slightly stylized edges. No one should wonder whether it is a photograph.
+- Rich, opaque color with a natural but slightly heightened palette and good contrast.
 ${NO_TEXT}
-- Evocative and artistic rather than technical; avoid vector, infographic, or photographic styling.`,
+- Avoid photographic realism, loose or abstract washes, cartoon, vector, and infographic styling.`,
   },
   [IMAGE_STYLE_LINE_ART]: {
     label: 'Line art',
