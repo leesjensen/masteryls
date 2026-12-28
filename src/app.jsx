@@ -18,6 +18,7 @@ import DemoCoursesView from './views/demoCourses/demoCoursesView.jsx';
 import ErrorPage from './components/errorPage.jsx';
 import ServiceUnavailable from './components/serviceUnavailable.jsx';
 import { isEnrollmentLookupError } from './utils/enrollmentAccess.js';
+import { isGitHubContentUnavailableError, describeGitHubContentError } from './utils/githubRawFetch.js';
 import { PwaStatusToasts } from './components/PwaInstallControls.jsx';
 import service from './service/service.js';
 import { OBSERVE_PARAM, readObserveParam } from './utils/observeLink.js';
@@ -323,7 +324,12 @@ function ClassroomPage() {
       } catch (error) {
         if (seq !== latestEffectSeqRef.current) return;
         if (isEnrollmentLookupError(error)) {
-          setUnavailable(true);
+          setUnavailable('enrollment');
+          return;
+        }
+        // GitHub (where course content lives) kept failing: offer a retry, not "course not found".
+        if (isGitHubContentUnavailableError(error)) {
+          setUnavailable(describeGitHubContentError(error, 'course'));
           return;
         }
         setErrorMsg(`Unable to load course: ${error.message}`);
@@ -334,6 +340,7 @@ function ClassroomPage() {
   if (unavailable) {
     return (
       <ServiceUnavailable
+        {...(typeof unavailable === 'object' ? unavailable : {})}
         onRetry={() => {
           setUnavailable(false);
           setReloadKey((key) => key + 1);

@@ -32,7 +32,7 @@ MasteryView summarizes course mastery and lets staff review a course roster for 
 
 ## Course content and interactions
 
-Course structure and Markdown content are stored in GitHub. Topics can include prose, images, video, audio, code, embedded content, and interactive activities. Learners use a topic list and search; level-two headings from the current topic also appear as jump links in the table of contents.
+Course structure and Markdown content are stored in GitHub. Topics can include prose, images, video, audio, code, embedded content, and interactive activities. Learners use a topic list and search; level-two headings from the current topic also appear as jump links in the table of contents. If GitHub briefly fails to deliver course content, MasteryLS retries automatically; if it keeps failing, the course or topic shows a *couldn't be loaded* message that says GitHub is the part that isn't responding (with its error, such as 503, and a link to GitHub's status page) and offers **Try again**.
 
 Course authors can use these topic types:
 

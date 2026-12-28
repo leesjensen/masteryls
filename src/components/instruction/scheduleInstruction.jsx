@@ -2,11 +2,14 @@ import React from 'react';
 import InteractionInstruction from './interaction/interactionInstruction';
 import { delimitScheduleTopLinks } from '../../utils/scheduleMarkdown';
 import { clearScheduleSessionSelection } from '../../utils/scheduleSessionSelection';
+import ContentLoadError from '../contentLoadError.jsx';
 
 export default function ScheduleInstruction({ courseOps, learningSession, user, instructionState = 'learning' }) {
   const [files, setFiles] = React.useState([]);
   const [selectedFileId, setSelectedFileId] = React.useState('');
   const [content, setContent] = React.useState('');
+  const [loadFailed, setLoadFailed] = React.useState(false);
+  const [loadAttempt, setLoadAttempt] = React.useState(0);
 
   React.useEffect(() => {
     const topic = learningSession?.topic;
@@ -36,15 +39,22 @@ export default function ScheduleInstruction({ courseOps, learningSession, user, 
     // through more than one value), a slower older request must not overwrite the content
     // a newer request already applied.
     let cancelled = false;
-    courseOps.getScheduleTopicContent(topic, selectedFileId).then((markdown) => {
-      if (cancelled) return;
-      // Display-time only: delimit the adjacent top-of-schedule links so they read as distinct links.
-      setContent(delimitScheduleTopLinks(markdown || ''));
-    });
+    setLoadFailed(false);
+    courseOps
+      .getScheduleTopicContent(topic, selectedFileId)
+      .then((markdown) => {
+        if (cancelled) return;
+        // Display-time only: delimit the adjacent top-of-schedule links so they read as distinct links.
+        setContent(delimitScheduleTopLinks(markdown || ''));
+      })
+      .catch((error) => {
+        // GitHub kept failing: offer a retry instead of an empty schedule.
+        if (!cancelled) setLoadFailed(error || true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [selectedFileId, learningSession?.topic]);
+  }, [selectedFileId, learningSession?.topic, loadAttempt]);
 
   function handleSelectionChange(event) {
     const fileId = event.target.value;
@@ -70,7 +80,7 @@ export default function ScheduleInstruction({ courseOps, learningSession, user, 
       )}
       <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
         <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
-          <InteractionInstruction courseOps={courseOps} learningSession={learningSession} user={user} content={content} instructionState={instructionState} />
+          {loadFailed ? <ContentLoadError what="schedule" error={loadFailed} onRetry={() => setLoadAttempt((n) => n + 1)} /> : <InteractionInstruction courseOps={courseOps} learningSession={learningSession} user={user} content={content} instructionState={instructionState} />}
         </div>
       </div>
     </div>

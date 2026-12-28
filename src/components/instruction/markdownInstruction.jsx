@@ -12,6 +12,7 @@ import { buildTopicHead } from '../../utils/seo.js';
 
 import '../markdown.css';
 import { isNotEnrolledReadOnly } from '../../utils/enrollmentAccess.js';
+import ContentLoadError from '../contentLoadError.jsx';
 
 // See instruction.jsx for why this needs to be a stable module-level default rather than
 // an inline `= {}` - an inline object literal default is a new reference on every call
@@ -26,6 +27,8 @@ export default function MarkdownInstruction({ courseOps, learningSession, user, 
   const isReadOnly = Boolean(learningSession?.observeMode) || isNotEnrolledReadOnly({ user, learningSession, instructionState });
   const [markdown, setMarkdown] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [noteMessages, setNoteMessages] = useState([]);
   const [aiMessages, setAIMessages] = useState([]);
   const [discussWidth, setDiscussWidth] = useState(375);
@@ -86,16 +89,24 @@ export default function MarkdownInstruction({ courseOps, learningSession, user, 
     if (learningSession.topic.path) {
       if (!isLoading) {
         setIsLoading(true);
-        courseOps.getTopic(learningSession.topic).then((md) => {
-          load(md, learningSession.topic.snapshotPath || learningSession.topic.path);
-        });
+        setLoadFailed(false);
+        courseOps
+          .getTopic(learningSession.topic)
+          .then((md) => {
+            load(md, learningSession.topic.snapshotPath || learningSession.topic.path);
+          })
+          .catch((error) => {
+            // GitHub kept failing: say so and offer a retry instead of loading forever.
+            setLoadFailed(error || true);
+            setIsLoading(false);
+          });
       }
     }
     // Depend on the topic id/path rather than the whole learningSession object: the
     // periodic progress heartbeat replaces learningSession with a new reference every
     // ~60s (to record lastActivityAt), which would otherwise re-trigger a content
     // reload and the loading-overlay fade on every heartbeat, looking like a refresh.
-  }, [learningSession.topic?.id, learningSession.topic?.path, content, instructionState, previewFileUrls]);
+  }, [learningSession.topic?.id, learningSession.topic?.path, content, instructionState, previewFileUrls, loadAttempt]);
 
   useEffect(() => {
     if (!learningSession?.enrollment?.id) return;
@@ -252,7 +263,7 @@ export default function MarkdownInstruction({ courseOps, learningSession, user, 
               </button>
             </div>
           )}
-          <div className={`markdown-body p-4 transition-all duration-300 ease-in-out ${isSchedule ? 'w-full' : 'mx-auto max-w-[880px]'} ${isLoading ? 'opacity-0 bg-black' : 'opacity-100 bg-transparent'}`}>{markdownComponent}</div>
+          {loadFailed ? <ContentLoadError error={loadFailed} onRetry={() => setLoadAttempt((n) => n + 1)} /> : <div className={`markdown-body p-4 transition-all duration-300 ease-in-out ${isSchedule ? 'w-full' : 'mx-auto max-w-[880px]'} ${isLoading ? 'opacity-0 bg-black' : 'opacity-100 bg-transparent'}`}>{markdownComponent}</div>}
         </div>
       )}
 

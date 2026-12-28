@@ -10,6 +10,7 @@ import { listOfflineCourses } from '../utils/offlineCourseStore.js';
 import { isStorageNotFound, isTransientStorageError } from '../utils/storageErrors.js';
 import { withRetry } from '../utils/retry.js';
 import { lookupEnrollment } from '../utils/enrollmentAccess.js';
+import { fetchWithRetry } from '../utils/githubRawFetch.js';
 
 function isOffline() {
   return typeof navigator !== 'undefined' && !navigator.onLine;
@@ -1372,7 +1373,7 @@ class Service {
       content = new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
     } else if (data.download_url) {
       // GitHub omits inline content for large files (>1MB); fetch the raw bytes directly.
-      const raw = await fetch(data.download_url, { cache: 'no-store' });
+      const raw = await fetchWithRetry(data.download_url, { cache: 'no-store' });
       if (raw.ok) content = await raw.text();
     }
     return { content, sha: data.sha };

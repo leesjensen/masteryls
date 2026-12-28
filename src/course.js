@@ -1,5 +1,6 @@
 import { generateId } from './utils/utils.js';
 import { resolveSnapshotRawUrl } from './utils/githubRawSnapshot.js';
+import { fetchWithRetry, isTransientHttpStatus, isGitHubContentUnavailableError, GitHubContentUnavailableError } from './utils/githubRawFetch.js';
 
 export default class Course {
   static async load(catalogEntry, options = {}) {
@@ -7,6 +8,8 @@ export default class Course {
       const courseDefinition = await loadFromDefinition(catalogEntry, options);
       return new Course(courseDefinition);
     } catch (error) {
+      // GitHub being briefly unavailable is not "no such course": let the classroom offer a retry.
+      if (isGitHubContentUnavailableError(error)) throw error;
       return null;
     }
   }
@@ -115,8 +118,14 @@ async function loadFromDefinition(catalogEntry, options = {}) {
 
   const courseDefinitionUrl = await resolveSnapshotRawUrl(`${gitHubLinks.rawUrl}/course.json`, undefined, options?.snapshotRefResolver);
 
-  const response = await fetch(courseDefinitionUrl);
+  let response;
+  try {
+    response = await fetchWithRetry(courseDefinitionUrl);
+  } catch (error) {
+    throw new GitHubContentUnavailableError(courseDefinitionUrl, null, error);
+  }
   if (!response.ok) {
+    if (isTransientHttpStatus(response.status)) throw new GitHubContentUnavailableError(courseDefinitionUrl, response.status);
     throw new Error(`Unable to load course data file from ${courseDefinitionUrl}`);
   }
 

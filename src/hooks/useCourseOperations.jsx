@@ -7,6 +7,7 @@ import MarkdownStatic from '../components/MarkdownStatic';
 import { generateId } from '../utils/utils';
 import { gitBlobSha } from '../utils/gitBlobSha.js';
 import { resolveSnapshotRawUrl, invalidateRawGitHubSnapshot, setRawGitHubSnapshot, replaceRawGitHubRef } from '../utils/githubRawSnapshot.js';
+import { fetchWithRetry, fetchTextWithRetry } from '../utils/githubRawFetch.js';
 import { buildPromptInteractionRequest, buildAiWebPageGenerationRequest, githubGradeContextFields, resolveAudienceLevel, buildCourseAiContext } from '../utils/aiContext.js';
 import { isTopicSummarizable, summarizableTopicText, normalizeTopicDescription } from '../utils/topicDescription.js';
 import { extractInteractionMetas, isSubmittableInteractionType, normalizeInteractionIds, parseInteractionMeta } from '../utils/interactionMeta';
@@ -845,8 +846,9 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
       return learningSession.course.markdownCache.get(url);
     }
 
-    const response = await fetch(url);
-    const markdown = await response.text();
+    // Retries brief GitHub failures and throws if the file still can't be read, so an error page is
+    // never cached or shown as the topic.
+    const markdown = await fetchTextWithRetry(url);
     if (learningSession?.course) {
       learningSession.course.markdownCache.set(url, markdown);
     }
@@ -900,7 +902,7 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
     for (const url of imageUrls) {
       try {
         let response;
-        try { response = await fetch(url); }
+        try { response = await fetchWithRetry(url); }
         catch { response = await fetch(url, { mode: 'no-cors' }); }
         if (response.ok || response.type === 'opaque') {
           const image = response.clone();
@@ -1404,8 +1406,7 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
       return learningSession.course.markdownCache.get(fetchUrl);
     }
 
-    const response = await fetch(fetchUrl, { cache: 'no-store' });
-    const markdown = await response.text();
+    const markdown = await fetchTextWithRetry(fetchUrl, { cache: 'no-store' });
     learningSession?.course?.markdownCache.set(fetchUrl, markdown);
 
     return markdown;
@@ -2291,8 +2292,7 @@ ${topicDescription || 'overview content placeholder'}`;
 
     let content;
     try {
-      const res = await fetch(source.contentPath, { cache: 'no-store' });
-      content = await res.text();
+      content = await fetchTextWithRetry(source.contentPath, { cache: 'no-store' });
     } catch {
       content = createInitialScheduleMarkdown(cleanTitle);
     }
@@ -2598,7 +2598,7 @@ ${topicDescription || 'overview content placeholder'}`;
         if (!rawUrl) throw new Error('Schedule content path could not be resolved');
         const token = user?.getSetting?.('gitHubToken', course?.id);
         const fetchUrl = await resolveSnapshotRawUrl(rawUrl, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
-        const response = await fetch(fetchUrl, { cache: 'no-store' });
+        const response = await fetchWithRetry(fetchUrl, { cache: 'no-store' });
         if (!response.ok) throw new Error(`Schedule request failed (${response.status})`);
         const model = parseScheduleMarkdown(await response.text());
         const overdue = [];
@@ -2711,7 +2711,7 @@ ${topicDescription || 'overview content placeholder'}`;
               let markdownUrl = topic.path;
               const token = user?.getSetting?.('gitHubToken', course?.id);
               markdownUrl = await resolveSnapshotRawUrl(markdownUrl, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
-              const topicResponse = await fetch(markdownUrl, { cache: 'no-store' });
+              const topicResponse = await fetchWithRetry(markdownUrl, { cache: 'no-store' });
               if (topicResponse.ok) {
                 const markdown = await topicResponse.text();
                 const blocks = markdown.matchAll(/```masteryls\s*\n?([\s\S]*?)```/g);
@@ -2810,7 +2810,7 @@ ${topicDescription || 'overview content placeholder'}`;
         try {
           const token = user?.getSetting?.('gitHubToken', course.id);
           const markdownUrl = await resolveSnapshotRawUrl(topic.path, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
-          const response = await fetch(markdownUrl, { cache: 'no-store' });
+          const response = await fetchWithRetry(markdownUrl, { cache: 'no-store' });
           if (!response.ok) continue;
           const markdown = await response.text();
           for (const block of markdown.matchAll(/```masteryls\s*\n?([\s\S]*?)```/g)) {
@@ -2861,7 +2861,7 @@ ${topicDescription || 'overview content placeholder'}`;
           if (!rawUrl) throw new Error('Schedule content path could not be resolved');
           const token = user?.getSetting?.('gitHubToken', course.id);
           const fetchUrl = await resolveSnapshotRawUrl(rawUrl, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
-          const response = await fetch(fetchUrl, { cache: 'no-store' });
+          const response = await fetchWithRetry(fetchUrl, { cache: 'no-store' });
           if (!response.ok) throw new Error(`Schedule request failed (${response.status})`);
           const scheduleModel = parseScheduleMarkdown(await response.text());
           const assignedRows = roster.filter((row) => String(sectionById.get(String(row.sectionId || ''))?.scheduleId || '') === String(schedule.id));
@@ -3142,7 +3142,7 @@ ${topicDescription || 'overview content placeholder'}`;
       return {};
     }
 
-    const markdown = await fetch(selected.path, { cache: 'no-store' }).then((res) => res.text());
+    const markdown = await fetchTextWithRetry(selected.path, { cache: 'no-store' });
     const model = parseScheduleMarkdown(markdown || '');
     const rawRoot = course.links?.gitHub?.rawUrl;
     const selectedRepoPath = repoRelativePathFromRawUrl(selected.path, rawRoot);
