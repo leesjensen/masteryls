@@ -5,6 +5,7 @@ import { buildLearnerFeedbackPrompt } from '../utils/learnerFeedbackPrompt.js';
 import { buildPulsePrompt } from '../utils/pulsePrompt.js';
 import { MERMAID_PROMPT_GUIDELINES } from '../utils/mermaidPromptGuidelines.js';
 import { INLINE_CODE_PROMPT_GUIDELINE, convertMathDelimitersToInlineCode } from '../utils/inlineCodeMarkdown.js';
+import { COMMON_CHALLENGES_PROMPT_GUIDELINE } from '../utils/topicPromptGuidelines.js';
 import { buildImagePromptText, IMAGE_STYLE_VISUAL } from '../utils/imagePrompt.js';
 import { DEFAULT_AUDIENCE_LEVEL, formatEditorContext, editorContextRequirements, formatInteractionContext, interactionContextRequirements, formatCourseContext, formatPreviousAttempt, clampTail, MAX_TOPIC_CONTEXT_CHARS, URL_CONTENT_MAX_CHARS, partialSubmissionNotice, partialReviewNote, urlExcerptWasTruncated } from '../utils/aiContext.js';
 import { INTERVIEW_COMPONENTS } from '../components/instruction/interview/interviewScore.js';
@@ -113,7 +114,7 @@ Requirements:
 - Include practical examples where applicable
 - Include references to external resources if relevant
 - Encourage thoughtful engagement with the material
-- Include common challenges and solutions
+- ${COMMON_CHALLENGES_PROMPT_GUIDELINE}
 - Provide a summary`;
 
   return convertMathDelimitersToInlineCode(await makeSimpleAiRequest(prompt));
