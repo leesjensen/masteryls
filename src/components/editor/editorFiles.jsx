@@ -278,7 +278,8 @@ export default function EditorFiles({ courseOps, course, currentTopic, onInsertF
 function FilePreviewPane({ file, courseOps }) {
   const state = useFilePreview(file, courseOps);
   return (
-    <aside data-testid="file-preview-pane" aria-label="File preview" className="hidden w-2/5 min-w-48 max-w-md flex-col overflow-hidden rounded border border-gray-300 bg-gray-50 sm:flex">
+    // A labelled section, not an <aside>: an aside is a "complementary" landmark like the course sidebar.
+    <section data-testid="file-preview-pane" aria-label="File preview" className="hidden w-2/5 min-w-48 max-w-md flex-col overflow-hidden rounded border border-gray-300 bg-gray-50 sm:flex">
       {file ? (
         <>
           <div className="truncate border-b border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-700" title={file.name}>
@@ -291,6 +292,6 @@ function FilePreviewPane({ file, courseOps }) {
       ) : (
         <div className="flex flex-1 items-center justify-center p-4 text-center text-sm text-gray-500">Select a file to preview it</div>
       )}
-    </aside>
+    </section>
   );
 }
