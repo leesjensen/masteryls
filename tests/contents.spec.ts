@@ -443,3 +443,17 @@ test('sidebar highlights topics covered today and next from selected schedule', 
   await expect(moduleHeading).toHaveClass(/text-orange-500/);
   await expect(moduleHeading).toHaveClass(/font-bold/);
 });
+
+test('the sidebar toggle sits beside the sidebar tabs and floats over the content when collapsed', async ({ page }) => {
+  await initBasicCourse({ page });
+  await navigateToCourse(page);
+
+  await expect(page.getByRole('button', { name: 'Course', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(page.getByRole('button', { name: 'Course', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
+  await expect(page.getByRole('button', { name: 'Course', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
+});

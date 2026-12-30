@@ -90,7 +90,11 @@ test('dashboard join/leave course', async ({ page }) => {
   enrollments = [];
 
   await page.getByRole('button', { name: 'Delete' }).click();
-  await page.getByRole('button', { name: 'OK' }).click();
+  // The dialog says plainly that the course's progress is deleted for good.
+  const warning = page.getByTestId('delete-enrollment-warning');
+  await expect(warning).toContainText('This permanently deletes all of your progress and information for this course. It cannot be undone or recovered.');
+  await expect(warning).toContainText('Rocket Science');
+  await page.getByRole('button', { name: 'Delete enrollment and progress' }).click();
   await expect(page.locator('#root')).toContainText('You are not enrolled in any courses');
 });
 
@@ -145,7 +149,7 @@ test('dashboard annotates the card when the latest learner pulse is feedback', a
   await register(page);
 
   await expect(page.getByRole('link', { name: 'Latest pulse' })).toBeVisible();
-  await expect(page.getByText('Feedback')).toBeVisible();
+  await expect(page.getByText('Feedback', { exact: true })).toBeVisible();
   await expect(page.getByText(/consistently working through the material/)).toBeVisible();
 });
 

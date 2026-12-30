@@ -1,6 +1,6 @@
 import React, { use, useState, useEffect } from 'react';
 import Toolbar from './toolbar.jsx';
-import Sidebar from './sidebar.jsx';
+import Sidebar, { SidebarToggle } from './sidebar.jsx';
 import Instruction from '../../components/instruction/instruction.jsx';
 import Editor from '../../components/editor/editor.jsx';
 import Splitter from '../../components/Splitter.jsx';
@@ -115,7 +115,8 @@ export default function ClassroomView({ courseOps, user, learningSession, settin
       )}
       {pulseReminder.visible && <PulseReminderBanner onTake={pulseReminder.openPulse} onDismiss={pulseReminder.snooze} />}
 
-      <main className="flex flex-1 overflow-hidden">
+      <main className="relative flex flex-1 overflow-hidden">
+        {effectiveSidebarVisible === 'start' && <SidebarToggle collapsed onToggle={() => courseOps.toggleSidebar()} className="absolute left-2 top-2 z-30" />}
         {effectiveSidebarVisible !== 'start' && (
           <div className={`flex overflow-auto`} style={effectiveSidebarVisible === 'end' ? { width: '100%' } : { width: sidebarWidth }}>
             <Sidebar courseOps={courseOps} user={user} learningSession={learningSession} editorVisible={editorVisible} />
@@ -134,3 +135,4 @@ export default function ClassroomView({ courseOps, user, learningSession, settin
     </>
   );
 }
+

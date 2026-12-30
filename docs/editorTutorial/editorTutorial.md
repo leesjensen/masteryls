@@ -105,7 +105,7 @@ Notes:
 
 ## 2) Managing Topics and Modules
 
-In `Topics` sidebar (edit mode):
+In the `Course` sidebar tab (edit mode):
 
 - Add, rename, and delete modules.
 - Add, rename, and delete topics.

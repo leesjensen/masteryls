@@ -9,6 +9,7 @@ import { GraduationCap, BookSearch, Eye, EyeOff } from 'lucide-react';
 import { deriveProgressSummary } from '../../utils/progressSummary.js';
 import { enrollableSections } from '../../utils/sectionEnrollment.js';
 import { resolveLearnerSchedule } from '../../utils/scheduleResolution.js';
+import { learnerSectionLabel } from '../../utils/sectionLabel.js';
 
 function formatOfflineSize(bytes = 0) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -47,6 +48,8 @@ export default function DashboardView({ courseOps, service, user }) {
   // catalogId -> boolean: does the learner's section resolve to a schedule? Gates the card's schedule
   // icon so it only appears once resolved (never flickers on then off).
   const [enrollmentHasSchedule, setEnrollmentHasSchedule] = useState(new Map());
+  // catalogId → { text } naming the learner's term and section, shown on their course card.
+  const [enrollmentSectionLabels, setEnrollmentSectionLabels] = useState(new Map());
   const [enrollmentPulses, setEnrollmentPulses] = useState(new Map());
   const [offlineCourses, setOfflineCourses] = useState([]);
   const [dashboardOffline, setDashboardOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine);
@@ -136,6 +139,7 @@ export default function DashboardView({ courseOps, service, user }) {
 
       const summaries = new Map();
       const hasSchedule = new Map();
+      const sectionLabels = new Map();
       await Promise.all(
         Array.from(enrollments.values()).map(async (enrollment) => {
           try {
@@ -144,6 +148,9 @@ export default function DashboardView({ courseOps, service, user }) {
             // The schedule icon shows only when the learner's section resolves to a schedule. The full
             // course (with its DB sections/schedules) is already loaded here for the progress summary.
             hasSchedule.set(enrollment.catalogId, Boolean(resolveLearnerSchedule({ sectionId: enrollment.sectionId, sections: course.sections || [], schedules: course.schedules || [] })));
+            // Staff aren't in sections (some older staff enrollments still are), so only learners see one.
+            const label = user?.isStaff?.(enrollment.catalogId) ? null : learnerSectionLabel({ sectionId: enrollment.sectionId, sections: course.sections || [], terms: course.terms || [] });
+            if (label) sectionLabels.set(enrollment.catalogId, label);
           } catch {
             summaries.set(enrollment.catalogId, deriveProgressSummary(enrollment.progress, null));
             hasSchedule.set(enrollment.catalogId, false);
@@ -154,6 +161,7 @@ export default function DashboardView({ courseOps, service, user }) {
       if (!cancelled) {
         setEnrollmentSummaries(summaries);
         setEnrollmentHasSchedule(dashboardOffline ? new Map() : hasSchedule);
+        setEnrollmentSectionLabels(sectionLabels);
       }
     }
 
@@ -369,7 +377,7 @@ export default function DashboardView({ courseOps, service, user }) {
             {visibleEnrollments.length > 0 ? (
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
                 {visibleEnrollments.map((enrollment) => (
-                  <CourseCard user={user} courseOps={courseOps} key={enrollment.id} catalogEntry={enrollment.catalogEntry} enrollment={enrollment} masteryPercent={enrollmentSummaries.get(enrollment.catalogId)?.mastery} pulse={enrollmentPulses.get(enrollment.id) || null} hasSchedule={enrollmentHasSchedule.get(enrollment.catalogId) || false} remove={dashboardOffline ? null : () => requestedEnrollmentRemoval(enrollment)} />
+                  <CourseCard user={user} courseOps={courseOps} key={enrollment.id} catalogEntry={enrollment.catalogEntry} enrollment={enrollment} masteryPercent={enrollmentSummaries.get(enrollment.catalogId)?.mastery} pulse={enrollmentPulses.get(enrollment.id) || null} hasSchedule={enrollmentHasSchedule.get(enrollment.catalogId) || false} sectionLabel={enrollmentSectionLabels.get(enrollment.catalogId) || null} remove={dashboardOffline ? null : () => requestedEnrollmentRemoval(enrollment)} />
                 ))}
               </div>
             ) : (
@@ -405,12 +413,28 @@ export default function DashboardView({ courseOps, service, user }) {
       </div>
       <ConfirmDialog
         dialogRef={dialogRef}
-        title="Delete enrollment"
+        title="Delete enrollment?"
+        danger
+        confirmButtonText="Delete enrollment and progress"
         confirmed={confirmedEnrollmentRemoval}
         message={
-          <p>
-            Are you sure you want to delete your enrollment to <b>{pendingEnrollmentRemoval?.catalogEntry.name}</b>?
-          </p>
+          // Deleting the enrollment cascades to every progress row and pulse for it (schema.sql), so
+          // the warning says plainly that nothing can be recovered, including by re-enrolling.
+          <div data-testid="delete-enrollment-warning" className="space-y-3">
+            <p>
+              You are about to delete your enrollment in <b>{pendingEnrollmentRemoval?.catalogEntry?.title || pendingEnrollmentRemoval?.catalogEntry?.name}</b>.
+            </p>
+            <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-red-800">
+              <p className="font-semibold">This permanently deletes all of your progress and information for this course. It cannot be undone or recovered.</p>
+              <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm">
+                <li>Topic progress, mastery, and time spent</li>
+                <li>Answers, submissions, and feedback on interactions</li>
+                <li>Exams, interviews, and other assessments</li>
+                <li>Notes, attendance check-ins, and pulses</li>
+              </ul>
+            </div>
+            <p className="text-sm">Enrolling again later starts the course over from the beginning. Grades already sent to Canvas are not changed.</p>
+          </div>
         }
       />
       <Modal dialogRef={sectionDialogRef} size="sm" onCancel={cancelSectionEnroll}>

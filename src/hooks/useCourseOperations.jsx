@@ -35,6 +35,7 @@ import { calculateProgressMastery } from '../utils/progressSummary.js';
 import { findOfflineCourse, listOfflineCourses, removeOfflineCourse, saveOfflineCourse } from '../utils/offlineCourseStore.js';
 import { decoratePulseProgressEvidence, getPulseScheduleDueItems, reconcilePulseCanvasAssignments, reconcileScheduleDeadlinesWithCanvas, summarizeCanvasRosterGrades, summarizePulseAttendance } from '../utils/pulseEvidence.js';
 import { canRecordCourseProgress } from '../utils/enrollmentAccess.js';
+import { learnerSectionLabel } from '../utils/sectionLabel.js';
 
 function collectOfflineImageUrls(markdown, baseUrl, imageUrls) {
   const references = [
@@ -299,6 +300,7 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
         }
         offlineCourse.offlineCached = true;
         offlineCourse.sections = cached.sections || [];
+        offlineCourse.terms = cached.terms || [];
         offlineCourse.schedules = cached.schedules || [];
         offlineCourse.markdownCache = new Map();
         courseCache.current.set(courseId, offlineCourse);
@@ -324,12 +326,16 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
         // legacy course.json schedule-file path is used (dual-read fallback).
         try {
           if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('Offline');
-          const [sections, schedules] = await Promise.all([service.getCourseSections(courseId), service.getCourseSchedules(courseId)]);
+          // Terms label the learner's section ("Winter 2027 · Section 1 online"); a failure there
+          // must not lose the sections and schedules, which drive schedule resolution.
+          const [sections, schedules, terms] = await Promise.all([service.getCourseSections(courseId), service.getCourseSchedules(courseId), service.getCourseTerms(courseId).catch(() => [])]);
           course.sections = sections;
           course.schedules = schedules;
+          course.terms = terms;
         } catch {
           course.sections = [];
           course.schedules = [];
+          course.terms = [];
         }
         courseCache.current.set(courseId, course);
       }
@@ -921,7 +927,7 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
     const enrollmentSnapshot = offlineEnrollmentSnapshot(enrollment);
     const snapshotPath = course.allTopics.find((topic) => topicSnapshotUrls[topic.id])?.snapshotPath;
     const snapshotSha = rawGitHubPathParts(snapshotPath)?.ref || '';
-    await saveOfflineCourse({ courseId, ownerId: user.id, sectionId: enrollment?.sectionId || null, enrollment: enrollmentSnapshot, catalogEntry, course: serialCourse, contents, topicSnapshotUrls, scheduleFiles, scheduleContent, scheduleSnapshotUrls, sections: course.sections || [], schedules: course.schedules || [], imageUrls: [...imageUrls], snapshotSha, downloadedAt: new Date().toISOString(), sizeBytes });
+    await saveOfflineCourse({ courseId, ownerId: user.id, sectionId: enrollment?.sectionId || null, enrollment: enrollmentSnapshot, catalogEntry, course: serialCourse, contents, topicSnapshotUrls, scheduleFiles, scheduleContent, scheduleSnapshotUrls, sections: course.sections || [], schedules: course.schedules || [], terms: course.terms || [], imageUrls: [...imageUrls], snapshotSha, downloadedAt: new Date().toISOString(), sizeBytes });
     if (previousPackage && typeof caches !== 'undefined') {
       const referencedImages = new Set((await listOfflineCourses()).flatMap((item) => item.imageUrls || []));
       const cache = await caches.open('static-assets');
@@ -2353,6 +2359,15 @@ ${topicDescription || 'overview content placeholder'}`;
     return learningSession?.enrollment?.sectionId || null;
   }
 
+  // The term and section of the enrollment in the current session ("Winter 2027 · Section 1 online"),
+  // or null for staff and unsectioned courses. Shown to the learner (and an observer) in the TOC.
+  function getCurrentSectionLabel() {
+    const course = learningSession?.course;
+    // Staff aren't in sections (some older staff enrollments still are); observing shows the learner's.
+    if (!learningSession?.observeMode && user?.isStaff?.(course?.id)) return null;
+    return learnerSectionLabel({ sectionId: getCurrentSectionId(), sections: course?.sections || [], terms: course?.terms || [] });
+  }
+
   // Attendance progress rows for a learner in a course (one per attended session).
   async function getLearnerAttendance(courseId, userId) {
     const result = await service.getProgress({ courseId, userId, types: ['attendance'], limit: 1000 });
@@ -3524,6 +3539,7 @@ ${topicDescription || 'overview content placeholder'}`;
     copyCourseSchedule,
     deleteCourseScheduleById,
     getCurrentSectionId,
+    getCurrentSectionLabel,
     openAttendance,
     closeAttendance,
     getOpenAttendance,

@@ -13,7 +13,7 @@ This tutorial explains how to use MasteryLS successfully as a learner. It covers
 - Log in from the start page.
 - Open your dashboard and join a course if you are not already enrolled.
 - Open a course card to enter the classroom.
-- Use the `Topics` tab in the sidebar to move between topics.
+- Use the `Course` tab in the sidebar to move between topics.
 - Open the `Search` tab if you need to find a concept quickly.
 - Complete any interactions in the topic content and submit your work.
 - Use `Discuss` or `Notes` while reading if you want help or want to save your thinking.
@@ -46,8 +46,9 @@ The dashboard is your home base for courses.
 - Search the course catalog by title or description.
 - Join a published course you are not yet enrolled in.
 - Choose a section during enrollment when the course has multiple sections currently open for enrollment.
+- See which term and section you are in, shown under the course title on its card (for example, *Winter 2027 · Section 1 online*).
 - Hide or show completed courses.
-- Remove an enrollment if you no longer want the course on your dashboard.
+- Remove an enrollment if you no longer want the course on your dashboard. **This permanently deletes all of your progress for that course** (topic progress, answers and feedback, assessments, notes, attendance check-ins, and pulses), and it cannot be recovered; enrolling again starts over. Grades already sent to Canvas are not changed.
 
 ### Best practice
 
@@ -73,7 +74,8 @@ The classroom toolbar gives you quick navigation and course tools.
 
 ### Common learner tools
 
-- `Sidebar toggle`: expand or collapse the left sidebar.
+- `Your section`: the left end of the toolbar shows the term and section you are enrolled in (for example, *Winter 2027 · Section 1 online*), when the course uses sections.
+- `Sidebar toggle`: the round button at the top of the sidebar, beside its tabs, collapses it; when the sidebar is collapsed the same button sits at the top-left of the page to expand it again.
 - `Schedule`: open the course schedule if the course has one.
 - `MasteryView`: open your course mastery summary.
 - `Canvas course site`: open the connected Canvas item or course, if your course uses Canvas.
@@ -94,9 +96,9 @@ On a mobile device, swipe left to open the next topic or right to return to the 
 
 The sidebar is where you navigate and search inside the course.
 
-### Topics tab
+### Course tab
 
-Use the `Topics` tab to browse the course outline.
+Use the `Course` tab to browse the course outline and reach the course's Mastery, Schedule, and Attendance pages.
 
 - Topics are grouped into modules.
 - Click a module title to expand or collapse it.
@@ -392,7 +394,7 @@ This is a quick way to see where your recent effort has been going within the co
 
 ### My topic changed but I cannot see the content
 
-- Collapse the sidebar with the toolbar button.
+- Collapse the sidebar with the round button at the top of the sidebar.
 - On small screens, selecting a topic should usually bring the content into view automatically.
 
 ### I cannot find something I already studied

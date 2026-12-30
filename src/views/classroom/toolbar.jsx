@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileDown, SquareChevronRight, SquareChevronLeft, CalendarDays, ChartArea, ArrowLeftFromLine, ArrowRightFromLine } from 'lucide-react';
+import { FileDown, SquareChevronRight, SquareChevronLeft, CalendarDays, ChartArea } from 'lucide-react';
 import { GitHub, Canvas } from '../../utils/Icons.jsx';
 import { useNavigate } from 'react-router-dom';
 import { useAlert } from '../../contexts/AlertContext.jsx';
@@ -49,12 +49,22 @@ export default function Toolbar({ courseOps, user, learningSession, settings, ed
   const hasMastery = Number.isFinite(Number(masteryPercent));
   const offlineReadOnly = Boolean(learningSession?.course?.offlineCached) || !isOnline;
 
+  const sectionLabel = courseOps.getCurrentSectionLabel?.() || null;
+  const sectionPrefix = learningSession.observeMode ? 'Learner’s section' : 'Your section';
+
   return (
     <div className="flex flex-row justify-between border-b-1 border-gray-200">
-      <div className="flex gap-1 w-12 m-1 p-1.5 text-xs font-medium items-center hover:text-blue-600 transition-all duration-200 ease-in-out" onClick={() => courseOps.toggleSidebar()}>
-        {settings.sidebarVisible !== 'start' ? <ToolBarButton icon={ArrowLeftFromLine} title="Collapse sidebar" size={16} aria-hidden="true" /> : <ToolBarButton icon={ArrowRightFromLine} title="Expand sidebar" size={16} aria-hidden="true" />}
+      {/* The learner's term and section sits where the sidebar toggle used to be (the toggle now
+          floats; see SidebarToggle in classroomView). Truncated before it crowds the icons. */}
+      <div className="flex min-w-0 flex-1 items-center py-2 pl-3 pr-2">
+        {sectionLabel && (
+          <span data-testid="learner-section" className="truncate text-base font-semibold leading-6 text-blue-800" title={`${sectionPrefix}: ${sectionLabel.text}`}>
+            <span className="sr-only">{`${sectionPrefix}: `}</span>
+            {sectionLabel.text}
+          </span>
+        )}
       </div>
-      <div className="flex flex-row justify-end gap-2 items-center pr-2">
+      <div className="flex shrink-0 flex-row justify-end gap-2 items-center pr-2">
         {!offlineReadOnly && user && user.isEditor(learningSession.course.id) && !isObserveReadOnly && <EditorToggleSlider editing={editing} onToggle={toggleEditor} />}
         {!offlineReadOnly && user && user.isEditor(learningSession.course.id) && !isObserveReadOnly && hasCanvasTopicLink(learningSession.topic) && learningSession.course?.externalRefs?.canvasCourseId && <ToolBarButton title="Link topic" onClick={() => linkCanvasTopic()} icon={FileDown} />}
         {!offlineReadOnly && canvasCourseId && <ToolBarButton title={courseOps.canSubmitToCanvasGradebook ? 'Canvas — your grades submit here' : canvasTopicUrl ? 'Canvas topic' : 'Canvas course site'} href={canvasUrl} external icon={Canvas} badge={courseOps.canSubmitToCanvasGradebook} />}

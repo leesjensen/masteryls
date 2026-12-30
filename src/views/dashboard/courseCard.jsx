@@ -1,5 +1,5 @@
 import React from 'react';
-import { EyeOff, Pencil, X, Activity, CalendarDays, Download, BookCheck, LoaderCircle } from 'lucide-react';
+import { EyeOff, Pencil, X, Activity, CalendarDays, Download, BookCheck, LoaderCircle, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { handleInAppLinkClick } from '../../utils/linkNavigation.js';
 import { pulseSummaryText } from '../../utils/pulseMarkdown.js';
@@ -10,7 +10,7 @@ function formatPulseDate(value) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-export default function CourseCard({ user, catalogEntry, enrollment, masteryPercent = null, pulse = null, hasSchedule = false, courseOps, select, remove }) {
+export default function CourseCard({ user, catalogEntry, enrollment, masteryPercent = null, pulse = null, hasSchedule = false, sectionLabel = null, courseOps, select, remove }) {
   const navigate = useNavigate();
   const { showConfirm } = useAlert();
   const [offlinePackage, setOfflinePackage] = React.useState(null);
@@ -181,6 +181,13 @@ export default function CourseCard({ user, catalogEntry, enrollment, masteryPerc
             {catalogEntry.title}
           </a>
         </h3>
+        {sectionLabel && (
+          <p data-testid="course-card-section" className="-mt-1 mb-2 flex items-center gap-1.5 text-xs font-medium text-blue-800" title={`Your section: ${sectionLabel.text}`}>
+            <Users size={13} className="shrink-0" aria-hidden="true" />
+            <span className="sr-only">Your section: </span>
+            <span className="truncate">{sectionLabel.text}</span>
+          </p>
+        )}
 
         {pulse ? (
           <div className="mb-4">

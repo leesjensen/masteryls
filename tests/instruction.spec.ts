@@ -14,7 +14,7 @@ test('load from course.json', async ({ page }) => {
 
   await expect(page.getByRole('banner')).toContainText('Rocket Science');
 
-  await page.getByRole('button', { name: 'Topics' }).click();
+  await page.getByRole('button', { name: 'Course', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Module 1' })).toBeVisible();
   await expect(page.getByText('markdown!')).toBeVisible();
 });
@@ -24,7 +24,7 @@ test('instruction types all', async ({ page }) => {
   await navigateToCourseNoLogin(page);
 
   await expect(page.getByRole('banner')).toContainText('Rocket Science');
-  await page.getByRole('button', { name: 'Topics' }).click();
+  await page.getByRole('button', { name: 'Course', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Module 1' })).toBeVisible();
 
   await expect(page.getByText('markdown!')).toBeVisible();
