@@ -6,7 +6,7 @@ import remarkEmoji from 'remark-emoji';
 import remarkGithubBlockquoteAlert from 'remark-github-blockquote-alert';
 import { Download } from 'lucide-react';
 import { useInteractionProgressStore } from './interactionProgressStore';
-import ScoreStars from './scoreStars';
+import EffortPhase from './effortPhase';
 import { formatFileSize } from '../../../utils/utils';
 import { hasScrollingFeedback, SCROLLING_FEEDBACK_CLASSES } from '../../../utils/interactionMeta';
 import { attemptOptionLabel, gradedGithubAttempts } from '../../../utils/githubQuestions';
@@ -64,11 +64,6 @@ export default function InteractionFeedback({ quizId, onSyncGrade = null, getSub
 
   return (
     <div className="mt-4 p-3 border rounded bg-white text-blue-900 relative">
-      {details.percentCorrect !== undefined && (
-        <div className="absolute bottom-1 right-2 ">
-          <ScoreStars percent={details.percentCorrect} />
-        </div>
-      )}
       {attempts.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-gray-200 pb-2">
           <select aria-label="Attempt" value={selected ? selected.id : attempts[0]?.id} onChange={(event) => setSelectedId(event.target.value === attempts[0]?.id ? '' : event.target.value)} className="w-72 rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-800">
@@ -97,6 +92,11 @@ export default function InteractionFeedback({ quizId, onSyncGrade = null, getSub
       <div data-testid="interaction-feedback-body" className={`markdown-body whitespace-normal ${hasScrollingFeedback(details.type) ? `${SCROLLING_FEEDBACK_CLASSES} mb-5` : ''}`}>
         <ReactMarkdown remarkPlugins={[remarkGfm, remarkEmoji, remarkGithubBlockquoteAlert]}>{unescapeDoubleEscapedText(details.feedback)}</ReactMarkdown>
       </div>
+      {details.percentCorrect !== undefined && (
+        <div className="mt-2 flex justify-end">
+          <EffortPhase percent={details.percentCorrect} />
+        </div>
+      )}
       {canvasSubmittedAtLabel && <div className="mt-3 text-sm font-medium text-blue-900">Submitted to Gradebook on {canvasSubmittedAtLabel}</div>}
       {canSyncGrade && (
         <div className="mt-3">

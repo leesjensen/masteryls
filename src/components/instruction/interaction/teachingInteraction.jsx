@@ -4,7 +4,7 @@ import { aiTeachingResponseGenerator } from '../../../ai/aiContentGenerator';
 import Markdown from '../../Markdown';
 import { updateInteractionProgress, useInteractionProgressStore } from './interactionProgressStore';
 import { InteractionSubmitRow } from './InteractionEvaluationStatus.jsx';
-import ScoreStars from './scoreStars';
+import EffortPhase from './effortPhase';
 
 export default function TeachingInteraction({ id, activityTitle, body, submitLabel, getTopicMarkdown = null, getAiContext = null }) {
   const progress = useInteractionProgressStore(id) || {};
@@ -87,16 +87,18 @@ export default function TeachingInteraction({ id, activityTitle, body, submitLab
   const parseResponseMessage = (content) => {
     const scoreMatch = content.match(/^(.*?)Understanding Score:\s*(\d+)%/s);
     const text = scoreMatch ? scoreMatch[1].trim() : content;
-    const score = scoreMatch ? parseInt(scoreMatch[2], 10) : 0;
+    const score = scoreMatch ? parseInt(scoreMatch[2], 10) : null;
     return (
       <div>
         <div className="markdown-body">
           <Markdown content={text} />
         </div>
-        <div className="mt-2 flex items-center justify-end gap-2 text-sm text-gray-500">
-          <span>Understanding:</span>
-          <ScoreStars percent={score} />
-        </div>
+        {score !== null && (
+          <div className="mt-2 flex items-center justify-end gap-2 text-sm text-gray-500">
+            <span>Understanding:</span>
+            <EffortPhase percent={score} />
+          </div>
+        )}
       </div>
     );
   };

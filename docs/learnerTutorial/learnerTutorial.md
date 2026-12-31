@@ -302,12 +302,12 @@ After a submission, you may see:
 
 - Written feedback
 - A numeric score or percent
-- Star-based visual scoring
+- A progress phase: **Taking shape** (you've made a start), **Building** (you have the main idea), or **Solid** (you nailed it)
 - A completion marker
 
 Use the feedback first, and the score second.
 
-The score tells you how you did. The feedback tells you how to improve.
+The phase shows where your work is right now, not a final grade. The feedback tells you how to move it toward **Solid**.
 
 ## 12. Exams and Projects
 

@@ -5,7 +5,7 @@ import { renderLiteMarkdownBlocks } from './inlineLiteMarkdown';
 import { InteractionSubmitRow } from './InteractionEvaluationStatus.jsx';
 import WebPageInteraction from './webPageInteraction';
 import CopyToClipboard from '../../CopyToClipboard';
-import ScoreStars from './scoreStars';
+import EffortPhase from './effortPhase';
 
 const DEFAULT_SOURCE_EDITOR_HEIGHT = '18rem';
 const MIN_SOURCE_EDITOR_HEIGHT = '12rem';
@@ -434,7 +434,7 @@ export default function AiWebPageInteraction({ id, title, body, height, topicPat
                       <span className="text-gray-700">{fmtDate(item.createdAt)}</span>
                       {item.details?.percentCorrect != null && (
                         <span className="inline-flex items-center">
-                          <ScoreStars percent={item.details.percentCorrect} />
+                          <EffortPhase percent={item.details.percentCorrect} />
                         </span>
                       )}
                     </button>

@@ -46,6 +46,8 @@ Simple **multiple choice** question
   await page.getByRole('button', { name: 'Submit' }).click();
 
   await expect(page.locator('pre')).toContainText('Fantastic job');
+  await expect(page.getByRole('img', { name: 'Solid: You nailed it' })).toBeVisible();
+  await expect(page.locator('[aria-label*="out of 5 stars"]')).toHaveCount(0);
 });
 
 test('interaction multiple choice uses authored feedback for a selected choice instead of calling AI', async ({ page }) => {
@@ -481,7 +483,7 @@ Create an HTML page from your prompt.
     page
       .locator('[data-plugin-masteryls-history-item]')
       .first()
-      .getByRole('img', { name: /100% score/i }),
+      .getByRole('img', { name: /^Solid:/ }),
   ).toBeVisible();
   await page.getByRole('button', { name: /Submission history/ }).click();
 
@@ -526,7 +528,7 @@ Create an HTML page from your prompt.
           {
             id: 'history-1',
             createdAt: '2025-11-30T15:00:00.000Z',
-            details: { type: 'ai-web-page', prompt: 'Build a CSS grid demo', html: historicalHtml, percentCorrect: 90, feedback: 'Excellent CSS grid implementation!' },
+            details: { type: 'ai-web-page', prompt: 'Build a CSS grid demo', html: historicalHtml, percentCorrect: 60, feedback: 'Excellent CSS grid implementation!' },
           },
         ],
       });
@@ -537,10 +539,10 @@ Create an HTML page from your prompt.
 
   await page.getByRole('button', { name: /Submission history/ }).click();
   await expect(page.locator('[data-plugin-masteryls-history-item]').first()).toBeVisible();
-  const ninetyPercentHistoryItem = page.locator('[data-plugin-masteryls-history-item]').filter({ has: page.getByRole('img', { name: /90% score/i }) });
-  await expect(ninetyPercentHistoryItem).toBeVisible();
+  const historicalItem = page.locator('[data-plugin-masteryls-history-item]').filter({ has: page.getByRole('img', { name: /^Building:/ }) });
+  await expect(historicalItem).toBeVisible();
 
-  await ninetyPercentHistoryItem.click();
+  await historicalItem.click();
   await expect(page.frameLocator('iframe[title="AI web page"]').getByRole('heading', { name: 'Historical Page' })).toBeVisible();
 });
 
@@ -750,6 +752,7 @@ Simple **url submission** question
   expect(urlValidatorCalls[0].url).toBe('https://raw.githubusercontent.com/byucsstudent/startup/main/README.md');
   await expect(page.getByRole('heading', { level: 2, name: 'Summary' })).toBeVisible();
   await expect(page.getByText('Great work. You covered the HTML Deliverable section and most rubric items clearly.')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Solid: You nailed it' })).toBeVisible();
 });
 
 test('interaction submission url uses gradingCriteria directly when urlPrompt is missing', async ({ page }) => {
@@ -830,6 +833,7 @@ Simple **url submission** question
   // A page that fit within the limit gets no partial-submission notice.
   expect(geminiCalls[0].body.contents[0].parts[0].text).not.toContain('partial submission');
   await expect(page.getByText('Good progress. You included part of the expected deliverable checklist.')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Building: You have the main idea' })).toBeVisible();
 });
 
 test('interaction submission url tells the AI when the fetched page was truncated', async ({ page }) => {
@@ -1324,7 +1328,7 @@ Help the learner understand testing.
   await expect(respondButton).toBeEnabled();
   await respondButton.click();
 
-  await expect(page.getByRole('img', { name: /82% score/i })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Solid:/ })).toBeVisible();
   await expect(submitSession).toBeEnabled();
   await expect(clearButton).toBeEnabled();
 
@@ -1359,7 +1363,7 @@ Why should I write unit tests?
 
   await page.getByPlaceholder('As a teacher, respond to the learner ...').fill('They catch regressions early.');
   await page.getByRole('button', { name: 'Respond' }).click();
-  await expect(page.getByRole('img', { name: /70% score/i })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Building:/ })).toBeVisible();
 
   const instructions = JSON.stringify(geminiBody);
   expect(instructions).toContain('Teaching activity: Teach me testing');
