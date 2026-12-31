@@ -59,8 +59,8 @@ jobs:
       - name: Test
         run: |
           npm run test:edge-auth
-          npx playwright install chromium
-          npm run test:coverage
+          npx playwright install --only-shell chromium
+          npm test
 
       - name: Save versioned site artifact
         uses: actions/upload-artifact@v6
