@@ -964,7 +964,7 @@ async function _register(page: any) {
   await page.getByRole('link', { name: 'Rocket Science' }).isVisible();
 }
 
-export { initBasicCourse, navigateToDashboard, navigateToCourse, navigateToCourseNoLogin, navigateToProgress, register };
+export { courseJson, initBasicCourse, navigateToDashboard, navigateToCourse, navigateToCourseNoLogin, navigateToProgress, register };
 
 // In-memory stand-in for the `dra-state` storage bucket so interview/DRA state survives the
 // component remounting (leaving the topic and coming back), like the real bucket does.

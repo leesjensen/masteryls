@@ -1,0 +1,17 @@
+{
+  "targetDir": "repos",
+  "intervalMinutes": 5,
+  "repos": [
+    { "url": "https://github.com/byucsstudent/simple.git", "branch": "main" },
+    { "url": "https://github.com/byucsstudent/masterylsdemo.git", "branch": "main" }
+  ],
+  "full-repos": [
+    { "url": "https://github.com/byucsstudent/simple.git", "branch": "main" },
+    { "url": "https://github.com/webprogramming260/webprogramming.git", "branch": "main" },
+    { "url": "https://github.com/devops329/devops.git", "branch": "main" },
+    { "url": "https://github.com/byucsstudent/masterylsdemo.git", "branch": "main" },
+    { "url": "https://github.com/softwareconstruction240/softwareconstruction.git", "branch": "main" },
+    { "url": "https://github.com/byusestudio/fhl380.git", "branch": "main" },
+    { "url": "https://github.com/mjcleme/byucs224online.git", "branch": "main" }
+  ]
+}

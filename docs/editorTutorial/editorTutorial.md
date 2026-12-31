@@ -647,6 +647,7 @@ Open: sidebar `Settings`.
 - **State**: `published` or `unpublished`.
 - **Delete Protected**: blocks destructive deletion.
 - **GitHub account/repository**: source-of-truth repo location.
+- **Content mirror** (optional): the address of a server that keeps an up-to-date copy of the course repository, such as `https://mirror.example.com`. When set, the course reads its content from `<mirror>/<account>/<repository>/…` instead of GitHub, so it keeps loading when GitHub is slow or down. Edits are still saved to GitHub, and after you save, your browser reads from GitHub for the rest of the session so you see your change right away. The mirror script in `install/repo-mirror` keeps such a copy up to date.
 - **GitHub token** (editor): used for repository operations.
 - **External references**: current linked external IDs (e.g., Canvas).
 

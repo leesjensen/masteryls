@@ -1,0 +1,6 @@
+{
+  "name": "repo-mirror",
+  "type": "module",
+  "private": true,
+  "scripts": { "start": "node mirror.js config.json" }
+}

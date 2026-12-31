@@ -8,6 +8,7 @@ import Textarea from './components/ui/Textarea.jsx';
 import { useAlert } from './contexts/AlertContext.jsx';
 import { useNavigate } from 'react-router-dom';
 import { AUDIENCE_LEVEL_SUGGESTIONS, DEFAULT_AUDIENCE_LEVEL, resolveAudienceLevel } from './utils/aiContext.js';
+import { courseContentMirror, normalizeMirrorBaseUrl } from './utils/contentMirror.js';
 
 export default function Settings({ courseOps, user, course }) {
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -42,6 +43,7 @@ export default function Settings({ courseOps, user, course }) {
     deleteProtected: course.settings.deleteProtected || false,
     public: course.settings.public || false,
     audienceLevel: resolveAudienceLevel(course),
+    contentMirror: course.settings?.contentMirror || '',
   });
 
   const moduleCount = course.modules.length || 0;
@@ -161,7 +163,7 @@ export default function Settings({ courseOps, user, course }) {
   };
 
   const compareCourse = (data) => {
-    return data.name !== course.name || data.title !== course.title || data.description !== course.description || data.githubAccount !== course.gitHub.account || data.githubRepository !== course.gitHub.repository || data.state !== course.settings.state || data.deleteProtected !== (course.settings?.deleteProtected || false) || data.public !== (course.settings?.public || false) || (data.audienceLevel.trim() || DEFAULT_AUDIENCE_LEVEL) !== resolveAudienceLevel(course);
+    return data.name !== course.name || data.title !== course.title || data.description !== course.description || data.githubAccount !== course.gitHub.account || data.githubRepository !== course.gitHub.repository || data.state !== course.settings.state || data.deleteProtected !== (course.settings?.deleteProtected || false) || data.public !== (course.settings?.public || false) || (data.audienceLevel.trim() || DEFAULT_AUDIENCE_LEVEL) !== resolveAudienceLevel(course) || normalizeMirrorBaseUrl(data.contentMirror) !== courseContentMirror(course);
   };
 
   const compareMentors = (newSelected) => {
@@ -225,6 +227,7 @@ export default function Settings({ courseOps, user, course }) {
           deleteProtected: formData.deleteProtected,
           public: formData.public,
           audienceLevel: formData.audienceLevel.trim() || DEFAULT_AUDIENCE_LEVEL,
+          contentMirror: normalizeMirrorBaseUrl(formData.contentMirror),
         },
       };
       courseOps.service.saveCatalogEntry(catalogEntry);
@@ -588,6 +591,20 @@ export default function Settings({ courseOps, user, course }) {
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-1">Repository name</label>
               {editorVisible ? <Input type="text" value={formData.githubRepository} onChange={(e) => handleInputChange('githubRepository', e.target.value)} placeholder="Enter repository name" /> : <div className="px-3 py-2 bg-gray-100 border border-gray-200 rounded-md text-sm">{formData.githubRepository}</div>}
+            </div>
+
+            <div>
+              <label htmlFor="course-content-mirror" className="block text-sm font-semibold text-gray-700 mb-1">
+                Content mirror
+              </label>
+              {editorVisible ? (
+                <>
+                  <Input id="course-content-mirror" type="url" value={formData.contentMirror} onChange={(e) => handleInputChange('contentMirror', e.target.value)} placeholder="https://mirror.example.com" />
+                  {formData.contentMirror.trim() && !normalizeMirrorBaseUrl(formData.contentMirror) && <p className="mt-1 text-xs text-red-600">Enter a full http(s) address, such as https://mirror.example.com.</p>}
+                </>
+              ) : (
+                <div className="px-3 py-2 bg-gray-100 border border-gray-200 rounded-md text-sm">{formData.contentMirror || <span className="text-gray-400">None (reads from GitHub)</span>}</div>
+              )}
             </div>
 
             {user.isEditor(course.id) && (

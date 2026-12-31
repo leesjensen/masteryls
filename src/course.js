@@ -1,5 +1,6 @@
 import { generateId } from './utils/utils.js';
 import { resolveSnapshotRawUrl } from './utils/githubRawSnapshot.js';
+import { courseContentMirror, resolveContentReadUrl } from './utils/contentMirror.js';
 import { fetchWithRetry, isTransientHttpStatus, isGitHubContentUnavailableError, GitHubContentUnavailableError } from './utils/githubRawFetch.js';
 
 export default class Course {
@@ -116,7 +117,7 @@ async function loadFromDefinition(catalogEntry, options = {}) {
     rawUrl: `https://raw.githubusercontent.com/${catalogEntry.gitHub.account}/${catalogEntry.gitHub.repository}/main`,
   };
 
-  const courseDefinitionUrl = await resolveSnapshotRawUrl(`${gitHubLinks.rawUrl}/course.json`, undefined, options?.snapshotRefResolver);
+  const courseDefinitionUrl = await resolveContentReadUrl(`${gitHubLinks.rawUrl}/course.json`, courseContentMirror(catalogEntry), (url) => resolveSnapshotRawUrl(url, undefined, options?.snapshotRefResolver));
 
   let response;
   try {

@@ -8,6 +8,7 @@ import { generateId } from '../utils/utils';
 import { gitBlobSha } from '../utils/gitBlobSha.js';
 import { resolveSnapshotRawUrl, invalidateRawGitHubSnapshot, setRawGitHubSnapshot, replaceRawGitHubRef } from '../utils/githubRawSnapshot.js';
 import { fetchWithRetry, fetchTextWithRetry } from '../utils/githubRawFetch.js';
+import { courseContentMirror, markRepositoryCommitted, resolveContentReadUrl } from '../utils/contentMirror.js';
 import { buildPromptInteractionRequest, buildAiWebPageGenerationRequest, githubGradeContextFields, resolveAudienceLevel, buildCourseAiContext } from '../utils/aiContext.js';
 import { isTopicSummarizable, summarizableTopicText, normalizeTopicDescription } from '../utils/topicDescription.js';
 import { extractInteractionMetas, isSubmittableInteractionType, normalizeInteractionIds, parseInteractionMeta } from '../utils/interactionMeta';
@@ -842,8 +843,7 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
     if (commit) {
       url = topic.path.replace(/(\/main\/)/, `/${commit}/`);
     } else {
-      const token = user?.getSetting?.('gitHubToken', learningSession?.course?.id);
-      url = await resolveSnapshotRawUrl(topic.path, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
+      url = await resolveTopicReadUrl(topic.path, learningSession?.course);
     }
 
     topic.snapshotPath = url;
@@ -1404,8 +1404,7 @@ function useCourseOperations(user, setUser, service, learningSession, setLearnin
     const selectedFile = files.find((file) => file.id === fileId) || getSelectedScheduleFile(topic, files) || files[0];
     if (!selectedFile) return '';
 
-    const token = user?.getSetting?.('gitHubToken', learningSession?.course?.id);
-    const fetchUrl = await resolveSnapshotRawUrl(selectedFile.rawUrl, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
+    const fetchUrl = await resolveTopicReadUrl(selectedFile.rawUrl, courseOverride || learningSession?.course);
     topic.snapshotPath = fetchUrl;
 
     if (!forceRefresh && learningSession?.course?.markdownCache.has(fetchUrl)) {
@@ -2611,8 +2610,7 @@ ${topicDescription || 'overview content placeholder'}`;
           ? configuredPath
           : rawRoot ? `${rawRoot}/${configuredPath.replace(/^\//, '')}` : null;
         if (!rawUrl) throw new Error('Schedule content path could not be resolved');
-        const token = user?.getSetting?.('gitHubToken', course?.id);
-        const fetchUrl = await resolveSnapshotRawUrl(rawUrl, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
+        const fetchUrl = await resolveTopicReadUrl(rawUrl, course);
         const response = await fetchWithRetry(fetchUrl, { cache: 'no-store' });
         if (!response.ok) throw new Error(`Schedule request failed (${response.status})`);
         const model = parseScheduleMarkdown(await response.text());
@@ -2724,8 +2722,7 @@ ${topicDescription || 'overview content placeholder'}`;
           if (topic?.path) {
             try {
               let markdownUrl = topic.path;
-              const token = user?.getSetting?.('gitHubToken', course?.id);
-              markdownUrl = await resolveSnapshotRawUrl(markdownUrl, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
+              markdownUrl = await resolveTopicReadUrl(markdownUrl, course);
               const topicResponse = await fetchWithRetry(markdownUrl, { cache: 'no-store' });
               if (topicResponse.ok) {
                 const markdown = await topicResponse.text();
@@ -2823,8 +2820,7 @@ ${topicDescription || 'overview content placeholder'}`;
         const topic = (course.allTopics || []).find((entry) => String(entry.id) === String(topicId));
         if (!topic?.path) continue;
         try {
-          const token = user?.getSetting?.('gitHubToken', course.id);
-          const markdownUrl = await resolveSnapshotRawUrl(topic.path, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
+          const markdownUrl = await resolveTopicReadUrl(topic.path, course);
           const response = await fetchWithRetry(markdownUrl, { cache: 'no-store' });
           if (!response.ok) continue;
           const markdown = await response.text();
@@ -2874,8 +2870,7 @@ ${topicDescription || 'overview content placeholder'}`;
           const contentPath = schedule.contentPath;
           const rawUrl = /^https?:\/\//i.test(contentPath) ? contentPath : rawRoot ? `${rawRoot}/${contentPath.replace(/^\//, '')}` : null;
           if (!rawUrl) throw new Error('Schedule content path could not be resolved');
-          const token = user?.getSetting?.('gitHubToken', course.id);
-          const fetchUrl = await resolveSnapshotRawUrl(rawUrl, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref }));
+          const fetchUrl = await resolveTopicReadUrl(rawUrl, course);
           const response = await fetchWithRetry(fetchUrl, { cache: 'no-store' });
           if (!response.ok) throw new Error(`Schedule request failed (${response.status})`);
           const scheduleModel = parseScheduleMarkdown(await response.text());
@@ -3373,6 +3368,13 @@ ${topicDescription || 'overview content placeholder'}`;
       .map((meta) => meta.id);
   }
 
+  // The URL to read a course file from: the course's content mirror when it has one
+  // (settings.contentMirror), else GitHub raw pinned to this session's commit snapshot.
+  async function resolveTopicReadUrl(rawUrl, course = learningSession?.course) {
+    const token = user?.getSetting?.('gitHubToken', course?.id);
+    return resolveContentReadUrl(rawUrl, courseContentMirror(course), (url) => resolveSnapshotRawUrl(url, token, async ({ owner, repository, ref }) => service.resolveGitHubSnapshotRef({ owner, repository, ref })));
+  }
+
   function invalidateCourseReadCache(course = learningSession?.course, nextSnapshotSha = null) {
     const rawRoot = course?.links?.gitHub?.rawUrl;
     if (!rawRoot) {
@@ -3381,6 +3383,8 @@ ${topicDescription || 'overview content placeholder'}`;
 
     if (nextSnapshotSha) {
       setRawGitHubSnapshot(rawRoot, nextSnapshotSha);
+      // The mirror lags a commit, so this session reads the repository from GitHub from now on.
+      markRepositoryCommitted(rawRoot);
     } else {
       invalidateRawGitHubSnapshot(rawRoot);
     }
