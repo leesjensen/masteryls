@@ -65,7 +65,7 @@ test('accepting the reminder takes the pulse on the pulse page (the request is n
   });
 
   await navigateToCourse(page);
-  await expect(page.getByText('take your pulse')).toBeVisible();
+  await expect(page.getByText('How about taking your pulse?')).toBeVisible();
   await page.getByRole('button', { name: 'Take pulse' }).click();
 
   // The banner navigates to the pulse page AND auto-starts the pulse there, so it is saved (not lost).
@@ -74,7 +74,7 @@ test('accepting the reminder takes the pulse on the pulse page (the request is n
   expect(pulsePosts[0].targetType).toBe('learner');
 
   await page.goto(`/course/${COURSE_ID}`);
-  await expect(page.getByText('take your pulse')).toHaveCount(0);
+  await expect(page.getByText('How about taking your pulse?')).toHaveCount(0);
 });
 
 test('dismissing the reminder stores a 12-hour cooldown and it returns when the cooldown expires', async ({ page }) => {
@@ -82,9 +82,9 @@ test('dismissing the reminder stores a 12-hour cooldown and it returns when the 
   await setupSchedule(page);
   await navigateToCourse(page);
 
-  await expect(page.getByText('take your pulse')).toBeVisible();
+  await expect(page.getByText('How about taking your pulse?')).toBeVisible();
   await page.getByRole('button', { name: 'Dismiss reminder' }).click();
-  await expect(page.getByText('take your pulse')).toHaveCount(0);
+  await expect(page.getByText('How about taking your pulse?')).toHaveCount(0);
 
   const settingsKey = `uiSettings-${COURSE_ID}`;
   const nextPromptAt = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}').pulsePrompt?.nextPromptAt, settingsKey);
@@ -92,7 +92,7 @@ test('dismissing the reminder stores a 12-hour cooldown and it returns when the 
   expect(nextPromptAt).toBeGreaterThan(await page.evaluate(() => Date.now()));
 
   await page.reload();
-  await expect(page.getByText('take your pulse')).toHaveCount(0);
+  await expect(page.getByText('How about taking your pulse?')).toHaveCount(0);
 
   await page.evaluate((key) => {
     const settings = JSON.parse(localStorage.getItem(key) || '{}');
@@ -101,7 +101,7 @@ test('dismissing the reminder stores a 12-hour cooldown and it returns when the 
   }, settingsKey);
   await page.reload();
 
-  await expect(page.getByText('take your pulse')).toBeVisible();
+  await expect(page.getByText('How about taking your pulse?')).toBeVisible();
 });
 
 // Pulses are for learners only: enrolled course staff are never prompted, even with reminders on.
@@ -115,7 +115,7 @@ for (const role of ['root', 'editor', 'mentor']) {
     await navigateToCourse(page);
     await expect(page.getByRole('heading', { name: 'Rocket Science' }).first()).toBeVisible();
 
-    await expect(page.getByText('take your pulse')).toHaveCount(0);
+    await expect(page.getByText('How about taking your pulse?')).toHaveCount(0);
   });
 }
 
@@ -150,7 +150,7 @@ test('no reminder when the current date is outside the schedule window', async (
 
   await navigateToCourse(page);
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
-  await expect(page.getByText('take your pulse')).toHaveCount(0);
+  await expect(page.getByText('How about taking your pulse?')).toHaveCount(0);
 });
 
 test('no reminder when the learner has opted out', async ({ page }) => {
@@ -159,5 +159,5 @@ test('no reminder when the learner has opted out', async ({ page }) => {
 
   await navigateToCourse(page);
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
-  await expect(page.getByText('take your pulse')).toHaveCount(0);
+  await expect(page.getByText('How about taking your pulse?')).toHaveCount(0);
 });
